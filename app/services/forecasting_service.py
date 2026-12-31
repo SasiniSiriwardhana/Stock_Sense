@@ -30,6 +30,7 @@ from app.models.forecast import Forecast
 from app.models.product import Product
 from app.models.sale import Sale, SaleItem
 from app.schemas.forecast import ForecastBatchResponse, ForecastRead
+from app.services import notification_service
 
 FEATURE_COLUMNS = [
     "day_of_week",
@@ -250,6 +251,14 @@ def generate_forecast_for_product(
         )
 
     db.add(forecast)
+    if forecast.status == "completed" and forecast.recommended_reorder_qty > 0:
+        notification_service.emit_reorder_recommendation(
+            db=db,
+            product=product,
+            reorder_qty=forecast.recommended_reorder_qty,
+            horizon_days=horizon,
+            commit=False,
+        )
     db.commit()
     db.refresh(forecast)
     return forecast
