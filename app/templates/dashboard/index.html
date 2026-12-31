@@ -1,0 +1,194 @@
+{% extends "base.html" %}
+{% block title %}Dashboard{% endblock %}
+{% block page_heading %}Operations Dashboard{% endblock %}
+{% block page_subheading %}Live database metrics, stock health analytics, and recent activity{% endblock %}
+
+{% block content %}
+<div class="space-y-6" x-data="dashboardPage()" x-init="init()">
+    <!-- Primary KPI row driven exclusively by live PostgreSQL aggregates -->
+    <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+        <div class="kpi-card">
+            <div class="kpi-label">Active Products</div>
+            <div class="kpi-value">{{ summary.kpis.total_products }}</div>
+            <div class="kpi-meta">{{ summary.kpis.total_categories }} categories &middot; {{ summary.kpis.total_suppliers }} suppliers</div>
+        </div>
+        <div class="kpi-card">
+            <div class="kpi-label">Inventory Valuation</div>
+            <div class="kpi-value">${{ '%.2f'|format(summary.kpis.total_inventory_value) }}</div>
+            <div class="kpi-meta">At purchase unit cost</div>
+        </div>
+        <div class="kpi-card">
+            <div class="kpi-label">Total Sales Revenue</div>
+            <div class="kpi-value">${{ '%.2f'|format(summary.kpis.total_sales_revenue) }}</div>
+            <div class="kpi-meta">{{ summary.kpis.total_sales_count }} completed order(s)</div>
+        </div>
+        <div class="kpi-card">
+            <div class="kpi-label">Stock Attention Needed</div>
+            <div class="kpi-value {% if summary.kpis.out_of_stock_products > 0 %}text-red-600{% elif summary.kpis.low_stock_products > 0 %}text-amber-600{% endif %}">
+                {{ summary.kpis.low_stock_products + summary.kpis.out_of_stock_products }}
+            </div>
+            <div class="kpi-meta">
+                {{ summary.kpis.low_stock_products }} low stock &middot; {{ summary.kpis.out_of_stock_products }} out of stock
+            </div>
+        </div>
+    </div>
+
+    <!-- Sales curve and stock health chart row -->
+    <div class="grid grid-cols-1 xl:grid-cols-3 gap-6">
+        <div class="xl:col-span-2 bg-white rounded-xl border border-slate-200 shadow-sm p-5">
+            <div class="flex items-center justify-between mb-4">
+                <div>
+                    <h2 class="text-sm font-semibold text-slate-900">Sales Overview (Last 30 Days)</h2>
+                    <p class="text-xs text-slate-500">Daily completed sales revenue</p>
+                </div>
+                <a href="/sales" class="text-xs text-blue-600 hover:underline">View sales &rarr;</a>
+            </div>
+            {% if summary.sales_trend %}
+            <div class="h-64"><canvas id="salesTrendChart"></canvas></div>
+            {% else %}
+            <div class="h-64 flex flex-col items-center justify-center text-center bg-slate-50 rounded-lg border border-dashed border-slate-200">
+                <p class="text-sm font-medium text-slate-600">No sales recorded in the past 30 days</p>
+                <p class="text-xs text-slate-400 mt-1">Record a sale to populate revenue trend analytics.</p>
+                <a href="/sales/new" class="btn btn-primary btn-xs mt-3">Record Sale</a>
+            </div>
+            {% endif %}
+        </div>
+
+        <div class="bg-white rounded-xl border border-slate-200 shadow-sm p-5">
+            <h2 class="text-sm font-semibold text-slate-900 mb-1">Stock Health Breakdown</h2>
+            <p class="text-xs text-slate-500 mb-4">Active SKUs by threshold status</p>
+            {% if summary.kpis.total_products > 0 %}
+            <div class="h-64"><canvas id="stockHealthChart"></canvas></div>
+            {% else %}
+            <div class="h-64 flex flex-col items-center justify-center text-center bg-slate-50 rounded-lg border border-dashed border-slate-200">
+                <p class="text-sm font-medium text-slate-600">No products in catalog</p>
+                {% if user.role.value == 'admin' %}
+                <a href="/products/new" class="btn btn-primary btn-xs mt-3">Add First Product</a>
+                {% endif %}
+            </div>
+            {% endif %}
+        </div>
+    </div>
+
+    <!-- Category inventory distribution and actionable low-stock table -->
+    <div class="grid grid-cols-1 xl:grid-cols-2 gap-6">
+        <div class="bg-white rounded-xl border border-slate-200 shadow-sm p-5">
+            <h2 class="text-sm font-semibold text-slate-900 mb-1">Units by Category</h2>
+            <p class="text-xs text-slate-500 mb-4">On-hand quantity distribution across categories</p>
+            {% if summary.category_distribution %}
+            <div class="h-64"><canvas id="categoryChart"></canvas></div>
+            {% else %}
+            <div class="h-64 flex items-center justify-center text-sm text-slate-500 bg-slate-50 rounded-lg border border-dashed border-slate-200">
+                Add categorized inventory to view distribution.
+            </div>
+            {% endif %}
+        </div>
+
+        <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+            <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
+                <h2 class="text-sm font-semibold text-slate-900">Low &amp; Out-of-Stock Alerts</h2>
+                <a href="/inventory" class="text-xs text-blue-600 hover:underline">Restock &rarr;</a>
+            </div>
+            <table class="table table-sm w-full">
+                <thead class="bg-slate-50 text-slate-600">
+                    <tr><th>SKU</th><th>Product</th><th class="text-right">Qty / Min</th><th>Status</th></tr>
+                </thead>
+                <tbody>
+                    {% for item in summary.low_stock_items %}
+                    <tr>
+                        <td class="font-mono text-xs">{{ item.sku }}</td>
+                        <td class="font-medium"><a href="/products/{{ item.id }}" class="hover:text-blue-600">{{ item.name }}</a></td>
+                        <td class="text-right tabular-nums">{{ item.quantity_on_hand }} / {{ item.min_stock_level }}</td>
+                        <td>
+                            <span class="badge badge-xs {% if item.stock_status == 'out_of_stock' %}badge-error text-white{% else %}badge-warning{% endif %}">
+                                {{ item.stock_status.replace('_', ' ').title() }}
+                            </span>
+                        </td>
+                    </tr>
+                    {% else %}
+                    <tr><td colspan="4" class="text-center py-8 text-xs text-slate-500">All stocked SKUs are currently above minimum thresholds.</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <!-- Recent ledger movements and recent sales receipts -->
+    <div class="grid grid-cols-1 xl:grid-cols-2 gap-6">
+        <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+            <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
+                <h2 class="text-sm font-semibold text-slate-900">Recent Stock Transactions</h2>
+                <a href="/inventory/transactions" class="text-xs text-blue-600 hover:underline">View ledger &rarr;</a>
+            </div>
+            <table class="table table-sm w-full">
+                <thead class="bg-slate-50 text-slate-600">
+                    <tr><th>Product</th><th>Type</th><th class="text-right">Qty</th><th>When</th></tr>
+                </thead>
+                <tbody>
+                    {% for tx in summary.recent_transactions %}
+                    <tr>
+                        <td class="font-medium">{{ tx.product_name }}</td>
+                        <td><span class="badge badge-xs badge-ghost">{{ tx.transaction_type.value.replace('_', ' ').title() }}</span></td>
+                        <td class="text-right tabular-nums">{{ tx.quantity }}</td>
+                        <td class="text-xs text-slate-500">{{ tx.created_at.strftime('%m-%d %H:%M') }}</td>
+                    </tr>
+                    {% else %}
+                    <tr><td colspan="4" class="text-center py-8 text-xs text-slate-500">No inventory movements recorded yet.</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+
+        <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+            <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
+                <h2 class="text-sm font-semibold text-slate-900">Recent Sales</h2>
+                <a href="/sales" class="text-xs text-blue-600 hover:underline">All sales &rarr;</a>
+            </div>
+            <table class="table table-sm w-full">
+                <thead class="bg-slate-50 text-slate-600">
+                    <tr><th>Receipt</th><th>Customer</th><th class="text-right">Total</th><th>Date</th></tr>
+                </thead>
+                <tbody>
+                    {% for sale in summary.recent_sales %}
+                    <tr>
+                        <td class="font-mono text-xs"><a href="/sales/{{ sale.id }}" class="text-blue-600 hover:underline">{{ sale.sale_number }}</a></td>
+                        <td>{{ sale.customer_name or 'Walk-in' }}</td>
+                        <td class="text-right tabular-nums font-medium">${{ '%.2f'|format(sale.total_amount) }}</td>
+                        <td class="text-xs text-slate-500">{{ sale.sale_date.strftime('%Y-%m-%d') }}</td>
+                    </tr>
+                    {% else %}
+                    <tr><td colspan="4" class="text-center py-8 text-xs text-slate-500">No sales recorded yet.</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+function dashboardPage() {
+    const salesTrend = {{ summary.sales_trend | map(attribute='model_dump') | list | tojson if false else '[]' }};
+    return {
+        async init() {
+            // Hydrate Chart.js canvases cleanly from live summary API for fresh data parity
+            try {
+                const summary = await StockSenseAPI.request('/api/v1/dashboard/summary?days=30');
+                if (summary.sales_trend.length) {
+                    StockSenseCharts.renderSalesTrend('salesTrendChart', summary.sales_trend);
+                }
+                if (summary.kpis.total_products > 0) {
+                    StockSenseCharts.renderStockHealth('stockHealthChart', summary.stock_health);
+                }
+                if (summary.category_distribution.length) {
+                    StockSenseCharts.renderCategoryDistribution('categoryChart', summary.category_distribution);
+                }
+            } catch (err) {
+                console.warn('Unable to hydrate dashboard charts:', err.message);
+            }
+        }
+    };
+}
+</script>
+{% endblock %}
