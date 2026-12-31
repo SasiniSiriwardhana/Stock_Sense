@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+{% block title %}Sales History{% endblock %}
+{% block page_heading %}Sales History{% endblock %}
+{% block page_subheading %}Review completed customer orders, totals, and demo-data labels{% endblock %}
+
+{% block content %}
+<div class="space-y-5">
+    <div class="flex justify-end">
+        <a href="/sales/new" class="btn btn-primary btn-sm">Record New Sale</a>
+    </div>
+
+    <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-x-auto">
+        <table class="table table-zebra w-full text-sm">
+            <thead class="bg-slate-50 text-slate-600">
+                <tr>
+                    <th>Receipt #</th>
+                    <th>Date</th>
+                    <th>Customer</th>
+                    <th class="text-right">Items</th>
+                    <th class="text-right">Subtotal</th>
+                    <th class="text-right">Discount</th>
+                    <th class="text-right">Total</th>
+                    <th>Source</th>
+                    <th class="text-right">View</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for sale in sales %}
+                <tr>
+                    <td class="font-mono text-xs font-medium text-blue-600">
+                        <a href="/sales/{{ sale.id }}" class="hover:underline">{{ sale.sale_number }}</a>
+                    </td>
+                    <td class="text-xs text-slate-500 whitespace-nowrap">{{ sale.sale_date.strftime('%Y-%m-%d %H:%M') }}</td>
+                    <td>{{ sale.customer_name or 'Walk-in' }}</td>
+                    <td class="text-right tabular-nums">{{ sale.items | length }}</td>
+                    <td class="text-right tabular-nums">${{ '%.2f'|format(sale.subtotal_amount) }}</td>
+                    <td class="text-right tabular-nums text-emerald-600">${{ '%.2f'|format(sale.discount_amount) }}</td>
+                    <td class="text-right tabular-nums font-semibold">${{ '%.2f'|format(sale.total_amount) }}</td>
+                    <td>
+                        {% if sale.is_demo_data %}
+                        <span class="badge badge-outline badge-xs">Demo Seed</span>
+                        {% else %}
+                        <span class="badge badge-ghost badge-xs">Live</span>
+                        {% endif %}
+                    </td>
+                    <td class="text-right">
+                        <a href="/sales/{{ sale.id }}" class="btn btn-ghost btn-xs">Details</a>
+                    </td>
+                </tr>
+                {% else %}
+                <tr>
+                    <td colspan="9" class="text-center py-12 text-slate-500">
+                        No sales recorded yet. Click "Record New Sale" to process your first order.
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}
