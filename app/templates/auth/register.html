@@ -1,0 +1,94 @@
+{% extends "base.html" %}
+{% block title %}Create Account{% endblock %}
+
+{% block auth_content %}
+<div class="w-full max-w-md bg-white rounded-2xl border border-slate-200 shadow-sm p-8"
+     x-data="registerForm()">
+    <div class="flex items-center gap-3 mb-6">
+        <div class="w-10 h-10 rounded-xl bg-blue-600 text-white flex items-center justify-center font-bold">SS</div>
+        <div>
+            <h1 class="text-xl font-bold text-slate-900 leading-tight">Create Account</h1>
+            <p class="text-xs text-slate-500">First account created becomes workspace Admin</p>
+        </div>
+    </div>
+
+    <div x-show="errorMessage" x-cloak class="alert alert-error text-sm py-2.5 mb-4">
+        <span x-text="errorMessage"></span>
+    </div>
+
+    <form @submit.prevent="submit" class="space-y-4">
+        <label class="form-control w-full">
+            <div class="label pb-1"><span class="label-text font-medium text-slate-700">Full Name</span></div>
+            <input type="text" x-model="fullName" required minlength="2" maxlength="120"
+                   placeholder="Sasini Siriwardhana" class="input input-bordered w-full bg-white" />
+        </label>
+
+        <label class="form-control w-full">
+            <div class="label pb-1"><span class="label-text font-medium text-slate-700">Work Email</span></div>
+            <input type="email" x-model="email" required autocomplete="email"
+                   placeholder="you@company.com" class="input input-bordered w-full bg-white" />
+        </label>
+
+        <label class="form-control w-full">
+            <div class="label pb-1"><span class="label-text font-medium text-slate-700">Password</span></div>
+            <input type="password" x-model="password" required minlength="8" autocomplete="new-password"
+                   placeholder="Minimum 8 characters" class="input input-bordered w-full bg-white" />
+        </label>
+
+        <label class="form-control w-full">
+            <div class="label pb-1"><span class="label-text font-medium text-slate-700">Confirm Password</span></div>
+            <input type="password" x-model="confirmPassword" required minlength="8" autocomplete="new-password"
+                   placeholder="Re-enter password" class="input input-bordered w-full bg-white" />
+        </label>
+
+        <button type="submit" class="btn btn-primary w-full mt-2" :disabled="submitting">
+            <span x-show="submitting" class="loading loading-spinner loading-xs"></span>
+            <span x-text="submitting ? 'Creating account...' : 'Create Account'"></span>
+        </button>
+    </form>
+
+    <p class="text-center text-sm text-slate-600 mt-6">
+        Already registered?
+        <a href="/login" class="text-blue-600 font-medium hover:underline">Sign in</a>
+    </p>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+function registerForm() {
+    return {
+        fullName: '',
+        email: '',
+        password: '',
+        confirmPassword: '',
+        submitting: false,
+        errorMessage: '',
+        async submit() {
+            this.errorMessage = '';
+            if (this.password !== this.confirmPassword) {
+                this.errorMessage = 'Passwords do not match.';
+                return;
+            }
+            this.submitting = true;
+            try {
+                const data = await StockSenseAPI.request('/api/v1/auth/register', {
+                    method: 'POST',
+                    body: JSON.stringify({
+                        full_name: this.fullName,
+                        email: this.email,
+                        password: this.password
+                    })
+                });
+                StockSenseAPI.setToken(data.access_token);
+                window.location.href = '/dashboard';
+            } catch (err) {
+                this.errorMessage = err.message || 'Registration failed.';
+            } finally {
+                this.submitting = false;
+            }
+        }
+    };
+}
+</script>
+{% endblock %}

@@ -1,0 +1,74 @@
+{% extends "base.html" %}
+{% block title %}Sign In{% endblock %}
+
+{% block auth_content %}
+<div class="w-full max-w-md bg-white rounded-2xl border border-slate-200 shadow-sm p-8"
+     x-data="loginForm()">
+    <div class="flex items-center gap-3 mb-6">
+        <div class="w-10 h-10 rounded-xl bg-blue-600 text-white flex items-center justify-center font-bold">SS</div>
+        <div>
+            <h1 class="text-xl font-bold text-slate-900 leading-tight">StockSense</h1>
+            <p class="text-xs text-slate-500">Sign in to manage inventory &amp; forecasts</p>
+        </div>
+    </div>
+
+    <div x-show="errorMessage" x-cloak class="alert alert-error text-sm py-2.5 mb-4">
+        <span x-text="errorMessage"></span>
+    </div>
+
+    <!-- Form authenticates through JSON API which sets both bearer token and HttpOnly cookie -->
+    <form @submit.prevent="submit" class="space-y-4">
+        <label class="form-control w-full">
+            <div class="label pb-1"><span class="label-text font-medium text-slate-700">Email Address</span></div>
+            <input type="email" x-model="email" required autocomplete="email"
+                   placeholder="you@company.com" class="input input-bordered w-full bg-white" />
+        </label>
+
+        <label class="form-control w-full">
+            <div class="label pb-1"><span class="label-text font-medium text-slate-700">Password</span></div>
+            <input type="password" x-model="password" required autocomplete="current-password"
+                   placeholder="Enter your password" class="input input-bordered w-full bg-white" />
+        </label>
+
+        <button type="submit" class="btn btn-primary w-full mt-2" :disabled="submitting">
+            <span x-show="submitting" class="loading loading-spinner loading-xs"></span>
+            <span x-text="submitting ? 'Signing in...' : 'Sign In'"></span>
+        </button>
+    </form>
+
+    <p class="text-center text-sm text-slate-600 mt-6">
+        Need an account?
+        <a href="/register" class="text-blue-600 font-medium hover:underline">Create one</a>
+    </p>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+function loginForm() {
+    return {
+        email: '',
+        password: '',
+        submitting: false,
+        errorMessage: '',
+        async submit() {
+            this.errorMessage = '';
+            this.submitting = true;
+            try {
+                const data = await StockSenseAPI.request('/api/v1/auth/login', {
+                    method: 'POST',
+                    body: JSON.stringify({ email: this.email, password: this.password })
+                });
+                // Store token locally for API fetch helpers while HttpOnly cookie protects SSR pages
+                StockSenseAPI.setToken(data.access_token);
+                window.location.href = '/dashboard';
+            } catch (err) {
+                this.errorMessage = err.message || 'Unable to sign in. Check your credentials.';
+            } finally {
+                this.submitting = false;
+            }
+        }
+    };
+}
+</script>
+{% endblock %}

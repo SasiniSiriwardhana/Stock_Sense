@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="corporate">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>{% block title %}StockSense{% endblock %} &mdash; Smart Inventory Platform</title>
+
+    <!-- Tailwind CSS and DaisyUI component system for consistent SaaS layout -->
+    <link href="https://cdn.jsdelivr.net/npm/daisyui@4.12.23/dist/full.min.css" rel="stylesheet" type="text/css" />
+    <script src="https://cdn.tailwindcss.com"></script>
+
+    <!-- Inter font family for crisp tabular metrics and dense inventory tables -->
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+
+    <!-- HTMX enables partial HTML updates for search, filters, and live alert counts -->
+    <script src="https://unpkg.com/htmx.org@2.0.4" defer></script>
+    <!-- Alpine.js manages lightweight client state such as modals, forms, and toasts -->
+    <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.14.8/dist/cdn.min.js"></script>
+    <!-- Chart.js powers dashboard sales curves, distribution donuts, and forecast visuals -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+
+    <!-- Custom StockSense refinements for scrollbars, focus states, and print reports -->
+    <link rel="stylesheet" href="/static/css/app.css" />
+    <script>
+        // Extend Tailwind palette with StockSense brand colors while staying restrained
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: { sans: ['Inter', 'system-ui', 'sans-serif'] },
+                    colors: {
+                        brand: {
+                            50: '#eff6ff',
+                            100: '#dbeafe',
+                            500: '#2563eb',
+                            600: '#1d4ed8',
+                            700: '#1e40af',
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+</head>
+<body class="bg-slate-50 text-slate-800 font-sans min-h-screen antialiased"
+      x-data="stockSenseShell()">
+
+    {% if user %}
+    <!-- Responsive DaisyUI drawer keeps navigation accessible on desktop and mobile -->
+    <div class="drawer lg:drawer-open">
+        <input id="sidebar-drawer" type="checkbox" class="drawer-toggle" />
+
+        <div class="drawer-content flex flex-col min-h-screen">
+            <!-- Top navigation bar displaying active page context, alerts, and user menu -->
+            <header class="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-slate-200 px-4 lg:px-8 h-16 flex items-center justify-between">
+                <div class="flex items-center gap-3">
+                    <!-- Mobile drawer toggle hidden on large screens where sidebar is pinned -->
+                    <label for="sidebar-drawer" class="btn btn-ghost btn-square btn-sm lg:hidden" aria-label="Toggle navigation">
+                        <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16" />
+                        </svg>
+                    </label>
+                    <div>
+                        <h1 class="text-base lg:text-lg font-semibold text-slate-900 leading-tight">
+                            {% block page_heading %}Dashboard{% endblock %}
+                        </h1>
+                        <p class="text-xs text-slate-500 hidden sm:block">
+                            {% block page_subheading %}Real-time inventory monitoring and demand intelligence{% endblock %}
+                        </p>
+                    </div>
+                </div>
+
+                <div class="flex items-center gap-2 sm:gap-3">
+                    <!-- Quick link to record a new sale from anywhere in the workspace -->
+                    <a href="/sales/new" class="btn btn-primary btn-sm hidden sm:inline-flex gap-1.5">
+                        <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4" />
+                        </svg>
+                        New Sale
+                    </a>
+
+                    <!-- HTMX refreshes the unread notification badge periodically without full reload -->
+                    <a href="/notifications"
+                       class="btn btn-ghost btn-circle btn-sm relative"
+                       hx-get="/partials/notification-badge"
+                       hx-trigger="load, every 45s"
+                       hx-swap="innerHTML"
+                       title="View alerts and notifications"
+                       aria-label="Notifications">
+                        <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 text-slate-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"
+                                  d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" />
+                        </svg>
+                    </a>
+
+                    <!-- Account dropdown exposing role badge, profile settings, and sign-out -->
+                    <div class="dropdown dropdown-end">
+                        <button tabindex="0" class="btn btn-ghost btn-sm gap-2 px-2">
+                            <span class="w-8 h-8 rounded-full bg-blue-600 text-white text-xs font-semibold flex items-center justify-center">
+                                {{ user.full_name[:2].upper() }}
+                            </span>
+                            <span class="hidden md:flex flex-col items-start leading-none">
+                                <span class="text-xs font-medium text-slate-800">{{ user.full_name }}</span>
+                                <span class="text-[10px] uppercase tracking-wider text-slate-500 mt-0.5">{{ user.role.value }}</span>
+                            </span>
+                        </button>
+                        <ul tabindex="0" class="dropdown-content menu menu-sm bg-white rounded-box border border-slate-200 shadow-lg w-52 p-2 mt-2 z-50">
+                            <li class="px-3 py-1.5 border-b border-slate-100 mb-1">
+                                <span class="text-xs font-medium text-slate-900 truncate block">{{ user.email }}</span>
+                            </li>
+                            <li><a href="/profile">Profile &amp; Settings</a></li>
+                            {% if user.role.value == 'admin' %}
+                            <li><a href="/users">User Management</a></li>
+                            {% endif %}
+                            <li>
+                                <button type="button" @click="logout()" class="text-red-600 hover:bg-red-50">
+                                    Sign Out
+                                </button>
+                            </li>
+                        </ul>
+                    </div>
+                </div>
+            </header>
+
+            <!-- Main content slot injected by individual page templates -->
+            <main class="flex-1 p-4 lg:p-8 max-w-[1600px] w-full mx-auto">
+                {% block content %}{% endblock %}
+            </main>
+
+            <footer class="px-4 lg:px-8 py-4 border-t border-slate-200 bg-white text-xs text-slate-500 flex flex-wrap justify-between gap-2">
+                <span>StockSense &mdash; Smart Inventory &amp; Demand Forecasting Platform</span>
+                <span>Role: <strong class="text-slate-700 uppercase">{{ user.role.value }}</strong></span>
+            </footer>
+        </div>
+
+        <!-- Persistent sidebar navigation organized by operational workflow -->
+        <aside class="drawer-side z-40">
+            <label for="sidebar-drawer" aria-label="Close sidebar" class="drawer-overlay"></label>
+            <div class="w-64 min-h-full bg-slate-900 text-slate-200 flex flex-col">
+                <a href="/dashboard" class="h-16 px-5 flex items-center gap-3 border-b border-slate-800">
+                    <div class="w-9 h-9 rounded-lg bg-blue-600 flex items-center justify-center shadow-sm">
+                        <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                  d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4" />
+                        </svg>
+                    </div>
+                    <div>
+                        <div class="font-bold text-white tracking-tight leading-none">StockSense</div>
+                        <div class="text-[11px] text-slate-400 mt-0.5">Inventory Intelligence</div>
+                    </div>
+                </a>
+
+                <nav class="flex-1 px-3 py-4 space-y-5 overflow-y-auto text-sm">
+                    <div>
+                        <p class="px-3 text-[10px] font-semibold uppercase tracking-widest text-slate-500 mb-2">Overview</p>
+                        <ul class="space-y-1">
+                            <li>
+                                <a href="/dashboard" class="nav-link {% if active_page == 'dashboard' %}nav-link-active{% endif %}">
+                                    Dashboard
+                                </a>
+                            </li>
+                            <li>
+                                <a href="/notifications" class="nav-link {% if active_page == 'notifications' %}nav-link-active{% endif %}">
+                                    Alerts &amp; Notifications
+                                </a>
+                            </li>
+                        </ul>
+                    </div>
+
+                    <div>
+                        <p class="px-3 text-[10px] font-semibold uppercase tracking-widest text-slate-500 mb-2">Catalog &amp; Stock</p>
+                        <ul class="space-y-1">
+                            <li>
+                                <a href="/products" class="nav-link {% if active_page == 'products' %}nav-link-active{% endif %}">
+                                    Products
+                                </a>
+                            </li>
+                            <li>
+                                <a href="/categories" class="nav-link {% if active_page == 'categories' %}nav-link-active{% endif %}">
+                                    Categories
+                                </a>
+                            </li>
+                            <li>
+                                <a href="/suppliers" class="nav-link {% if active_page == 'suppliers' %}nav-link-active{% endif %}">
+                                    Suppliers
+                                </a>
+                            </li>
+                            <li>
+                                <a href="/inventory" class="nav-link {% if active_page == 'inventory' %}nav-link-active{% endif %}">
+                                    Stock Management
+                                </a>
+                            </li>
+                            <li>
+                                <a href="/inventory/transactions" class="nav-link {% if active_page == 'transactions' %}nav-link-active{% endif %}">
+                                    Transaction History
+                                </a>
+                            </li>
+                        </ul>
+                    </div>
+
+                    <div>
+                        <p class="px-3 text-[10px] font-semibold uppercase tracking-widest text-slate-500 mb-2">Sales</p>
+                        <ul class="space-y-1">
+                            <li>
+                                <a href="/sales/new" class="nav-link {% if active_page == 'sales_new' %}nav-link-active{% endif %}">
+                                    Record Sale
+                                </a>
+                            </li>
+                            <li>
+                                <a href="/sales" class="nav-link {% if active_page == 'sales' %}nav-link-active{% endif %}">
+                                    Sales History
+                                </a>
+                            </li>
+                        </ul>
+                    </div>
+
+                    {% if user.role.value == 'admin' %}
+                    <!-- Hide analytics/forecasting/admin links from staff; backend enforces RBAC too -->
+                    <div>
+                        <p class="px-3 text-[10px] font-semibold uppercase tracking-widest text-slate-500 mb-2">Intelligence</p>
+                        <ul class="space-y-1">
+                            <li>
+                                <a href="/forecasts" class="nav-link {% if active_page == 'forecasts' %}nav-link-active{% endif %}">
+                                    Demand Forecasting
+                                </a>
+                            </li>
+                            <li>
+                                <a href="/reports" class="nav-link {% if active_page == 'reports' %}nav-link-active{% endif %}">
+                                    Reports &amp; Analytics
+                                </a>
+                            </li>
+                            <li>
+                                <a href="/users" class="nav-link {% if active_page == 'users' %}nav-link-active{% endif %}">
+                                    User Management
+                                </a>
+                            </li>
+                        </ul>
+                    </div>
+                    {% endif %}
+
+                    <div>
+                        <p class="px-3 text-[10px] font-semibold uppercase tracking-widest text-slate-500 mb-2">Account</p>
+                        <ul class="space-y-1">
+                            <li>
+                                <a href="/profile" class="nav-link {% if active_page == 'profile' %}nav-link-active{% endif %}">
+                                    Profile Settings
+                                </a>
+                            </li>
+                        </ul>
+                    </div>
+                </nav>
+            </div>
+        </aside>
+    </div>
+    {% else %}
+    <!-- Unauthenticated shell used exclusively by login and registration pages -->
+    <main class="min-h-screen flex items-center justify-center p-4 bg-gradient-to-br from-slate-100 via-slate-50 to-blue-50">
+        {% block auth_content %}{% endblock %}
+    </main>
+    {% endif %}
+
+    <!-- Global toast notification stack controlled by window.stockSenseToast -->
+    <div id="toast-container" class="toast toast-end toast-bottom z-[100] max-w-sm"></div>
+
+    <!-- Reusable confirmation dialog avoiding disruptive browser window.confirm() calls -->
+    <dialog id="confirm-modal" class="modal">
+        <div class="modal-box bg-white">
+            <h3 class="font-bold text-lg text-slate-900" id="confirm-modal-title">Confirm Action</h3>
+            <p class="py-3 text-sm text-slate-600" id="confirm-modal-message">Are you sure you want to proceed?</p>
+            <div class="modal-action">
+                <button type="button" class="btn btn-ghost btn-sm" id="confirm-modal-cancel">Cancel</button>
+                <button type="button" class="btn btn-error btn-sm text-white" id="confirm-modal-ok">Confirm</button>
+            </div>
+        </div>
+        <form method="dialog" class="modal-backdrop"><button>close</button></form>
+    </dialog>
+
+    <!-- Shared frontend utilities loaded after DOM elements exist -->
+    <script src="/static/js/api.js"></script>
+    <script src="/static/js/app.js"></script>
+    <script src="/static/js/charts.js"></script>
+    {% block scripts %}{% endblock %}
+</body>
+</html>
