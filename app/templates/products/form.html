@@ -1,0 +1,133 @@
+{% extends "base.html" %}
+{% block title %}{% if product %}Edit Product{% else %}Add Product{% endif %}{% endblock %}
+{% block page_heading %}{% if product %}Edit Product{% else %}Add New Product{% endif %}{% endblock %}
+{% block page_subheading %}{% if product %}Update catalog details and stock alert thresholds{% else %}Create a tracked SKU with pricing and opening stock{% endif %}{% endblock %}
+
+{% block content %}
+<div class="max-w-3xl bg-white rounded-xl border border-slate-200 shadow-sm p-6"
+     x-data="productForm()">
+    <div x-show="errorMessage" x-cloak class="alert alert-error text-sm py-2.5 mb-4">
+        <span x-text="errorMessage"></span>
+    </div>
+
+    <form @submit.prevent="submit" class="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <label class="form-control md:col-span-2">
+            <span class="label-text text-sm font-medium mb-1">Product Name *</span>
+            <input type="text" x-model="form.name" required minlength="2" maxlength="160" class="input input-bordered bg-white" />
+        </label>
+
+        <label class="form-control">
+            <span class="label-text text-sm font-medium mb-1">SKU / Product Code *</span>
+            <input type="text" x-model="form.sku" required minlength="2" maxlength="64"
+                   placeholder="WM-1001" class="input input-bordered bg-white font-mono uppercase" />
+        </label>
+
+        <label class="form-control">
+            <span class="label-text text-sm font-medium mb-1">Category *</span>
+            <select x-model.number="form.category_id" required class="select select-bordered bg-white">
+                <option value="">Select category</option>
+                {% for cat in categories %}
+                <option value="{{ cat.id }}">{{ cat.name }}</option>
+                {% endfor %}
+            </select>
+        </label>
+
+        <label class="form-control">
+            <span class="label-text text-sm font-medium mb-1">Supplier</span>
+            <select x-model="form.supplier_id" class="select select-bordered bg-white">
+                <option value="">Unassigned</option>
+                {% for sup in suppliers %}
+                <option value="{{ sup.id }}">{{ sup.name }}</option>
+                {% endfor %}
+            </select>
+        </label>
+
+        <label class="form-control">
+            <span class="label-text text-sm font-medium mb-1">Minimum Stock Threshold *</span>
+            <input type="number" x-model.number="form.min_stock_level" min="0" required class="input input-bordered bg-white" />
+        </label>
+
+        <label class="form-control">
+            <span class="label-text text-sm font-medium mb-1">Purchase Price (Unit Cost) *</span>
+            <input type="number" x-model="form.purchase_price" min="0" step="0.01" required class="input input-bordered bg-white" />
+        </label>
+
+        <label class="form-control">
+            <span class="label-text text-sm font-medium mb-1">Selling Price *</span>
+            <input type="number" x-model="form.selling_price" min="0" step="0.01" required class="input input-bordered bg-white" />
+        </label>
+
+        {% if not product %}
+        <!-- Initial quantity creates an opening STOCK_IN ledger record automatically -->
+        <label class="form-control">
+            <span class="label-text text-sm font-medium mb-1">Initial Stock Quantity</span>
+            <input type="number" x-model.number="form.initial_quantity" min="0" class="input input-bordered bg-white" />
+        </label>
+        {% endif %}
+
+        <label class="form-control md:col-span-2">
+            <span class="label-text text-sm font-medium mb-1">Description</span>
+            <textarea x-model="form.description" rows="3" class="textarea textarea-bordered bg-white"
+                      placeholder="Optional specifications or storage notes..."></textarea>
+        </label>
+
+        <div class="md:col-span-2 flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
+            <a href="/products" class="btn btn-ghost btn-sm">Cancel</a>
+            <button type="submit" class="btn btn-primary btn-sm" :disabled="submitting">
+                <span x-show="submitting" class="loading loading-spinner loading-xs"></span>
+                <span>{% if product %}Save Changes{% else %}Create Product{% endif %}</span>
+            </button>
+        </div>
+    </form>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+function productForm() {
+    const isEdit = {{ 'true' if product else 'false' }};
+    const productId = {{ product.id if product else 'null' }};
+    return {
+        submitting: false,
+        errorMessage: '',
+        form: {
+            name: {{ (product.name if product else '') | tojson }},
+            sku: {{ (product.sku if product else '') | tojson }},
+            category_id: {{ (product.category_id if product else '') | tojson }},
+            supplier_id: {{ (product.supplier_id if product and product.supplier_id else '') | tojson }},
+            purchase_price: {{ (product.purchase_price | string if product else '0.00') | tojson }},
+            selling_price: {{ (product.selling_price | string if product else '0.00') | tojson }},
+            min_stock_level: {{ (product.min_stock_level if product else 5) | tojson }},
+            initial_quantity: 0,
+            description: {{ (product.description if product and product.description else '') | tojson }},
+        },
+        async submit() {
+            this.errorMessage = '';
+            this.submitting = true;
+            const payload = {
+                name: this.form.name,
+                sku: this.form.sku,
+                category_id: Number(this.form.category_id),
+                supplier_id: this.form.supplier_id ? Number(this.form.supplier_id) : null,
+                purchase_price: this.form.purchase_price,
+                selling_price: this.form.selling_price,
+                min_stock_level: Number(this.form.min_stock_level),
+                description: this.form.description || null,
+            };
+            if (!isEdit) payload.initial_quantity = Number(this.form.initial_quantity || 0);
+
+            try {
+                const url = isEdit ? `/api/v1/products/${productId}` : '/api/v1/products';
+                const method = isEdit ? 'PATCH' : 'POST';
+                const saved = await StockSenseAPI.request(url, { method, body: JSON.stringify(payload) });
+                window.location.href = `/products/${saved.id}`;
+            } catch (err) {
+                this.errorMessage = err.message;
+            } finally {
+                this.submitting = false;
+            }
+        }
+    };
+}
+</script>
+{% endblock %}

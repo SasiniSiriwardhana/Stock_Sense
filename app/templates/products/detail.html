@@ -1,0 +1,90 @@
+{% extends "base.html" %}
+{% block title %}{{ product.name }}{% endblock %}
+{% block page_heading %}{{ product.name }}{% endblock %}
+{% block page_subheading %}SKU: {{ product.sku }} &middot; {{ product.category_name or 'Uncategorized' }}{% endblock %}
+
+{% block content %}
+<div class="space-y-6">
+    <div class="flex flex-wrap items-center justify-between gap-3">
+        <div class="flex items-center gap-2">
+            <span class="badge {% if product.stock_status == 'out_of_stock' %}badge-error text-white{% elif product.stock_status == 'low_stock' %}badge-warning{% else %}badge-success text-white{% endif %}">
+                {{ product.stock_status.replace('_', ' ').title() }}
+            </span>
+            {% if not product.is_active %}
+            <span class="badge badge-neutral">Archived</span>
+            {% endif %}
+        </div>
+        <div class="flex gap-2">
+            <a href="/inventory?product_id={{ product.id }}" class="btn btn-outline btn-sm">Adjust Stock</a>
+            {% if user.role.value == 'admin' %}
+            <a href="/products/{{ product.id }}/edit" class="btn btn-primary btn-sm">Edit Product</a>
+            {% endif %}
+        </div>
+    </div>
+
+    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div class="kpi-card">
+            <div class="kpi-label">On Hand</div>
+            <div class="kpi-value">{{ product.quantity_on_hand }}</div>
+            <div class="kpi-meta">Min threshold: {{ product.min_stock_level }}</div>
+        </div>
+        <div class="kpi-card">
+            <div class="kpi-label">Purchase Price</div>
+            <div class="kpi-value">${{ '%.2f'|format(product.purchase_price) }}</div>
+            <div class="kpi-meta">Unit cost</div>
+        </div>
+        <div class="kpi-card">
+            <div class="kpi-label">Selling Price</div>
+            <div class="kpi-value">${{ '%.2f'|format(product.selling_price) }}</div>
+            <div class="kpi-meta">Margin: ${{ '%.2f'|format(product.selling_price - product.purchase_price) }}</div>
+        </div>
+        <div class="kpi-card">
+            <div class="kpi-label">Inventory Value</div>
+            <div class="kpi-value">${{ '%.2f'|format(product.inventory_value) }}</div>
+            <div class="kpi-meta">Supplier: {{ product.supplier_name or 'Unassigned' }}</div>
+        </div>
+    </div>
+
+    <div class="bg-white rounded-xl border border-slate-200 p-6">
+        <h2 class="text-sm font-semibold text-slate-900 mb-2">Description</h2>
+        <p class="text-sm text-slate-600">{{ product.description or 'No description provided for this product.' }}</p>
+    </div>
+
+    <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-x-auto">
+        <div class="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
+            <h2 class="text-sm font-semibold text-slate-900">Recent Stock Movements</h2>
+            <a href="/inventory/transactions?product_id={{ product.id }}" class="text-xs text-blue-600 hover:underline">Full ledger</a>
+        </div>
+        <table class="table table-zebra w-full text-sm">
+            <thead class="bg-slate-50 text-slate-600">
+                <tr>
+                    <th>Date</th>
+                    <th>Type</th>
+                    <th class="text-right">Qty</th>
+                    <th class="text-right">Before &rarr; After</th>
+                    <th>Reference</th>
+                    <th>Reason</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for tx in transactions %}
+                <tr>
+                    <td class="text-xs text-slate-500 whitespace-nowrap">{{ tx.created_at.strftime('%Y-%m-%d %H:%M') }}</td>
+                    <td>
+                        <span class="badge badge-sm {% if tx.transaction_type.value == 'stock_in' %}badge-success text-white{% elif tx.transaction_type.value == 'stock_out' %}badge-error text-white{% else %}badge-info text-white{% endif %}">
+                            {{ tx.transaction_type.value.replace('_', ' ').title() }}
+                        </span>
+                    </td>
+                    <td class="text-right tabular-nums font-medium">{{ tx.quantity }}</td>
+                    <td class="text-right tabular-nums text-slate-600">{{ tx.previous_quantity }} &rarr; {{ tx.new_quantity }}</td>
+                    <td class="font-mono text-xs">{{ tx.reference or '—' }}</td>
+                    <td class="text-xs text-slate-600">{{ tx.reason or '—' }}</td>
+                </tr>
+                {% else %}
+                <tr><td colspan="6" class="text-center py-8 text-slate-500">No inventory movements recorded yet.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}
