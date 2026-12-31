@@ -1,0 +1,180 @@
+{% extends "base.html" %}
+{% block title %}Demand Forecasting{% endblock %}
+{% block page_heading %}Smart Demand Forecasting{% endblock %}
+{% block page_subheading %}Scikit-learn Random Forest predictions with chronological validation and reorder guidance{% endblock %}
+
+{% block content %}
+<div x-data="forecastPage()" x-init="init()" class="space-y-6">
+    <!-- Control toolbar letting admins run forecasts or optionally load flagged demo history -->
+    <div class="bg-white rounded-xl border border-slate-200 shadow-sm p-5 flex flex-wrap items-end gap-4">
+        <label class="form-control">
+            <span class="label-text text-xs font-medium mb-1">Target Product</span>
+            <select x-model="productId" class="select select-bordered select-sm bg-white w-60">
+                <option value="">All Active Products</option>
+                {% for p in products %}
+                <option value="{{ p.id }}">{{ p.sku }} — {{ p.name }}</option>
+                {% endfor %}
+            </select>
+        </label>
+        <label class="form-control">
+            <span class="label-text text-xs font-medium mb-1">Forecast Horizon</span>
+            <select x-model.number="horizonDays" class="select select-bordered select-sm bg-white w-40">
+                <option value="14">Next 14 Days</option>
+                <option value="30">Next 30 Days</option>
+                <option value="60">Next 60 Days</option>
+                <option value="90">Next 90 Days</option>
+            </select>
+        </label>
+        <label class="flex items-center gap-2 cursor-pointer text-xs text-slate-600 pb-2">
+            <input type="checkbox" x-model="includeDemo" class="checkbox checkbox-xs checkbox-primary" />
+            <span>Include demo seed history</span>
+        </label>
+        <div class="flex-1"></div>
+        <button class="btn btn-outline btn-sm" @click="seedDemo()" :disabled="seeding">
+            <span x-show="seeding" class="loading loading-spinner loading-xs"></span>
+            Load Demo History
+        </button>
+        <button class="btn btn-primary btn-sm" @click="runForecast()" :disabled="running">
+            <span x-show="running" class="loading loading-spinner loading-xs"></span>
+            Run Forecast Model
+        </button>
+    </div>
+
+    <div class="bg-white rounded-xl border border-slate-200 shadow-sm p-5" x-show="completedForecasts().length > 0">
+        <h2 class="text-sm font-semibold text-slate-900 mb-1">Current Stock vs. Predicted Demand</h2>
+        <p class="text-xs text-slate-500 mb-4">Products where predicted demand exceeds current stock require replenishment</p>
+        <div class="h-72"><canvas id="forecastComparisonChart"></canvas></div>
+    </div>
+
+    <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-x-auto">
+        <table class="table table-zebra w-full text-sm">
+            <thead class="bg-slate-50 text-slate-600">
+                <tr>
+                    <th>Product</th>
+                    <th class="text-right">Horizon</th>
+                    <th class="text-right">Current Stock</th>
+                    <th class="text-right">Historical Total</th>
+                    <th class="text-right">Predicted Demand</th>
+                    <th class="text-right">Reorder Qty</th>
+                    <th class="text-right">MAE / RMSE</th>
+                    <th>Status</th>
+                </tr>
+            </thead>
+            <tbody>
+                <template x-if="!loading && forecasts.length === 0">
+                    <tr>
+                        <td colspan="8" class="text-center py-12 text-slate-500">
+                            No forecasts generated yet. Click "Run Forecast Model" (or "Load Demo History" first on an empty database).
+                        </td>
+                    </tr>
+                </template>
+                <template x-for="f in forecasts" :key="f.id">
+                    <tr>
+                        <td>
+                            <div class="font-medium text-slate-900" x-text="f.product_name"></div>
+                            <div class="font-mono text-[11px] text-slate-500" x-text="`${f.product_sku} · ${f.history_days_used}d used`"></div>
+                        </td>
+                        <td class="text-right tabular-nums" x-text="`${f.forecast_period_days}d`"></td>
+                        <td class="text-right tabular-nums" x-text="f.current_stock_snapshot"></td>
+                        <td class="text-right tabular-nums" x-text="f.historical_demand_total"></td>
+                        <td class="text-right tabular-nums font-semibold text-blue-700" x-text="f.status === 'completed' ? f.predicted_demand : '—'"></td>
+                        <td class="text-right tabular-nums font-bold"
+                            :class="f.recommended_reorder_qty > 0 ? 'text-amber-600' : 'text-emerald-600'"
+                            x-text="f.recommended_reorder_qty"></td>
+                        <td class="text-right font-mono text-xs text-slate-600"
+                            x-text="f.mae !== null ? `${f.mae.toFixed(2)} / ${f.rmse.toFixed(2)}` : 'N/A'"></td>
+                        <td>
+                            <span class="badge badge-xs"
+                                  :class="f.status === 'completed' ? 'badge-success text-white' : 'badge-warning'"
+                                  :title="f.notes || ''"
+                                  x-text="f.status === 'completed' ? 'Reliable' : 'Insufficient Data'"></span>
+                        </td>
+                    </tr>
+                </template>
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+function forecastPage() {
+    return {
+        forecasts: [],
+        productId: '',
+        horizonDays: 30,
+        includeDemo: true,
+        loading: false,
+        running: false,
+        seeding: false,
+        completedForecasts() {
+            const seen = new Set();
+            return this.forecasts.filter((f) => {
+                if (f.status !== 'completed' || seen.has(f.product_id)) return false;
+                seen.add(f.product_id);
+                return true;
+            }).slice(0, 10);
+        },
+        async init() {
+            await this.loadForecasts();
+        },
+        async loadForecasts() {
+            this.loading = true;
+            try {
+                this.forecasts = await StockSenseAPI.request('/api/v1/forecasts');
+                this.$nextTick(() => {
+                    const chartItems = this.completedForecasts();
+                    if (chartItems.length) {
+                        StockSenseCharts.renderForecastComparison('forecastComparisonChart', chartItems);
+                    }
+                });
+            } catch (err) {
+                StockSenseAPI.toast(err.message, 'error');
+            } finally {
+                this.loading = false;
+            }
+        },
+        async runForecast() {
+            this.running = true;
+            try {
+                const res = await StockSenseAPI.request('/api/v1/forecasts/run', {
+                    method: 'POST',
+                    body: JSON.stringify({
+                        product_id: this.productId ? Number(this.productId) : null,
+                        forecast_period_days: Number(this.horizonDays),
+                        include_demo_data: this.includeDemo,
+                    }),
+                });
+                StockSenseAPI.toast(
+                    `Generated ${res.generated_count} forecast(s); ${res.insufficient_data_count} lacked enough history.`,
+                    'success'
+                );
+                await this.loadForecasts();
+            } catch (err) {
+                StockSenseAPI.toast(err.message, 'error');
+            } finally {
+                this.running = false;
+            }
+        },
+        async seedDemo() {
+            const ok = await StockSenseAPI.confirm(
+                'Load Demo Dataset',
+                'Insert clearly labeled demo products and 60 days of sample sales to test forecasting?'
+            );
+            if (!ok) return;
+            this.seeding = true;
+            try {
+                await StockSenseAPI.request('/api/v1/forecasts/seed-demo', { method: 'POST' });
+                StockSenseAPI.toast('Demo history loaded. Click "Run Forecast Model" next.', 'success');
+                setTimeout(() => window.location.reload(), 600);
+            } catch (err) {
+                StockSenseAPI.toast(err.message, 'error');
+            } finally {
+                this.seeding = false;
+            }
+        }
+    };
+}
+</script>
+{% endblock %}
