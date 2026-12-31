@@ -1,0 +1,92 @@
+{% extends "base.html" %}
+{% block title %}Transaction History{% endblock %}
+{% block page_heading %}Inventory Transaction History{% endblock %}
+{% block page_subheading %}Immutable audit ledger of every stock addition, dispatch, and reconciliation{% endblock %}
+
+{% block content %}
+<div x-data="transactionHistory()" x-init="loadTransactions()" class="space-y-5">
+    <div class="bg-white rounded-xl border border-slate-200 p-4 flex flex-wrap items-center gap-3">
+        <select x-model="filters.product_id" @change="loadTransactions()" class="select select-bordered select-sm bg-white">
+            <option value="">All Products</option>
+            {% for p in products %}
+            <option value="{{ p.id }}">{{ p.sku }} — {{ p.name }}</option>
+            {% endfor %}
+        </select>
+        <select x-model="filters.transaction_type" @change="loadTransactions()" class="select select-bordered select-sm bg-white">
+            <option value="">All Movement Types</option>
+            <option value="stock_in">Stock In</option>
+            <option value="stock_out">Stock Out</option>
+            <option value="adjustment">Adjustment</option>
+        </select>
+        <div class="flex-1"></div>
+        <a href="/inventory" class="btn btn-primary btn-sm">New Movement</a>
+    </div>
+
+    <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-x-auto">
+        <table class="table table-zebra w-full text-sm">
+            <thead class="bg-slate-50 text-slate-600">
+                <tr>
+                    <th>Timestamp</th>
+                    <th>Product</th>
+                    <th>Type</th>
+                    <th class="text-right">Qty</th>
+                    <th class="text-right">Before &rarr; After</th>
+                    <th>Reference</th>
+                    <th>Reason</th>
+                    <th>Recorded By</th>
+                </tr>
+            </thead>
+            <tbody>
+                <template x-if="!loading && transactions.length === 0">
+                    <tr><td colspan="8" class="text-center py-10 text-slate-500">No inventory movements match your filters.</td></tr>
+                </template>
+                <template x-for="tx in transactions" :key="tx.id">
+                    <tr>
+                        <td class="text-xs text-slate-500 whitespace-nowrap" x-text="StockSenseAPI.formatDate(tx.created_at)"></td>
+                        <td>
+                            <div class="font-medium text-slate-900" x-text="tx.product_name || '—'"></div>
+                            <div class="font-mono text-[11px] text-slate-500" x-text="tx.product_sku || ''"></div>
+                        </td>
+                        <td>
+                            <span class="badge badge-sm"
+                                  :class="tx.transaction_type === 'stock_in' ? 'badge-success text-white' : (tx.transaction_type === 'stock_out' ? 'badge-error text-white' : 'badge-info text-white')"
+                                  x-text="tx.transaction_type.replace('_', ' ').toUpperCase()"></span>
+                        </td>
+                        <td class="text-right tabular-nums font-semibold" x-text="tx.quantity"></td>
+                        <td class="text-right tabular-nums text-slate-600" x-text="`${tx.previous_quantity} → ${tx.new_quantity}`"></td>
+                        <td class="font-mono text-xs" x-text="tx.reference || '—'"></td>
+                        <td class="text-xs text-slate-600 max-w-xs truncate" x-text="tx.reason || '—'"></td>
+                        <td class="text-xs text-slate-600" x-text="tx.created_by_name || (tx.is_demo_data ? 'Demo Seed' : 'System')"></td>
+                    </tr>
+                </template>
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+function transactionHistory() {
+    const params = new URLSearchParams(window.location.search);
+    return {
+        transactions: [],
+        loading: false,
+        filters: { product_id: params.get('product_id') || '', transaction_type: '' },
+        async loadTransactions() {
+            this.loading = true;
+            const q = new URLSearchParams();
+            if (this.filters.product_id) q.set('product_id', this.filters.product_id);
+            if (this.filters.transaction_type) q.set('transaction_type', this.filters.transaction_type);
+            try {
+                this.transactions = await StockSenseAPI.request(`/api/v1/inventory/transactions?${q.toString()}`);
+            } catch (err) {
+                StockSenseAPI.toast(err.message, 'error');
+            } finally {
+                this.loading = false;
+            }
+        }
+    };
+}
+</script>
+{% endblock %}
