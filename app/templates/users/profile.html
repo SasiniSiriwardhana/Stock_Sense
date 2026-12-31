@@ -1,0 +1,81 @@
+{% extends "base.html" %}
+{% block title %}Profile & Settings{% endblock %}
+{% block page_heading %}Profile &amp; Settings{% endblock %}
+{% block page_subheading %}Update your personal information and account password{% endblock %}
+
+{% block content %}
+<div class="grid grid-cols-1 lg:grid-cols-2 gap-6 max-w-4xl" x-data="profileSettings()">
+    <div class="bg-white rounded-xl border border-slate-200 shadow-sm p-6">
+        <h2 class="text-base font-semibold text-slate-900 mb-4">Account Information</h2>
+        <form @submit.prevent="saveProfile()" class="space-y-4">
+            <label class="form-control">
+                <span class="label-text text-sm font-medium mb-1">Full Name</span>
+                <input type="text" x-model="fullName" required minlength="2" class="input input-bordered bg-white" />
+            </label>
+            <label class="form-control">
+                <span class="label-text text-sm font-medium mb-1">Email Address</span>
+                <input type="email" x-model="email" required class="input input-bordered bg-white" />
+            </label>
+            <div class="text-xs text-slate-500">
+                Assigned role: <span class="badge badge-sm uppercase badge-primary text-white">{{ user.role.value }}</span>
+            </div>
+            <button type="submit" class="btn btn-primary btn-sm">Save Changes</button>
+        </form>
+    </div>
+
+    <div class="bg-white rounded-xl border border-slate-200 shadow-sm p-6">
+        <h2 class="text-base font-semibold text-slate-900 mb-4">Change Password</h2>
+        <form @submit.prevent="updatePassword()" class="space-y-4">
+            <label class="form-control">
+                <span class="label-text text-sm font-medium mb-1">Current Password</span>
+                <input type="password" x-model="currentPassword" required class="input input-bordered bg-white" />
+            </label>
+            <label class="form-control">
+                <span class="label-text text-sm font-medium mb-1">New Password</span>
+                <input type="password" x-model="newPassword" required minlength="8" class="input input-bordered bg-white" />
+            </label>
+            <button type="submit" class="btn btn-outline btn-sm">Update Password</button>
+        </form>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+function profileSettings() {
+    return {
+        fullName: {{ user.full_name | tojson }},
+        email: {{ user.email | tojson }},
+        currentPassword: '',
+        newPassword: '',
+        async saveProfile() {
+            try {
+                await StockSenseAPI.request('/api/v1/users/me', {
+                    method: 'PATCH',
+                    body: JSON.stringify({ full_name: this.fullName, email: this.email })
+                });
+                StockSenseAPI.toast('Profile updated successfully.', 'success');
+            } catch (err) {
+                StockSenseAPI.toast(err.message, 'error');
+            }
+        },
+        async updatePassword() {
+            try {
+                await StockSenseAPI.request('/api/v1/users/me/change-password', {
+                    method: 'POST',
+                    body: JSON.stringify({
+                        current_password: this.currentPassword,
+                        new_password: this.newPassword
+                    })
+                });
+                this.currentPassword = '';
+                this.newPassword = '';
+                StockSenseAPI.toast('Password updated successfully.', 'success');
+            } catch (err) {
+                StockSenseAPI.toast(err.message, 'error');
+            }
+        }
+    };
+}
+</script>
+{% endblock %}

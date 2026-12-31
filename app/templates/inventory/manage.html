@@ -1,0 +1,160 @@
+{% extends "base.html" %}
+{% block title %}Stock Management{% endblock %}
+{% block page_heading %}Stock Management{% endblock %}
+{% block page_subheading %}Record stock-in, stock-out, and verified physical reconciliations{% endblock %}
+
+{% block content %}
+<div x-data="stockManager()" class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+    <!-- Action form card occupying 1 column on desktop -->
+    <div class="bg-white rounded-xl border border-slate-200 shadow-sm p-6 space-y-4">
+        <div role="tablist" class="tabs tabs-boxed bg-slate-100 p-1">
+            <button role="tab" class="tab tab-sm" :class="mode === 'stock_in' ? 'tab-active bg-white shadow-sm' : ''"
+                    @click="mode = 'stock_in'">Stock In</button>
+            <button role="tab" class="tab tab-sm" :class="mode === 'stock_out' ? 'tab-active bg-white shadow-sm' : ''"
+                    @click="mode = 'stock_out'">Stock Out</button>
+            {% if user.role.value == 'admin' %}
+            <button role="tab" class="tab tab-sm" :class="mode === 'adjustment' ? 'tab-active bg-white shadow-sm' : ''"
+                    @click="mode = 'adjustment'">Adjust</button>
+            {% endif %}
+        </div>
+
+        <form @submit.prevent="submit()" class="space-y-3">
+            <label class="form-control">
+                <span class="label-text text-sm font-medium mb-1">Product *</span>
+                <select x-model.number="form.product_id" required class="select select-bordered select-sm bg-white">
+                    <option value="">Select product SKU</option>
+                    {% for p in products %}
+                    <option value="{{ p.id }}">{{ p.sku }} — {{ p.name }} (On hand: {{ p.quantity_on_hand }})</option>
+                    {% endfor %}
+                </select>
+            </label>
+
+            <label class="form-control" x-show="mode !== 'adjustment'">
+                <span class="label-text text-sm font-medium mb-1">Quantity *</span>
+                <input type="number" x-model.number="form.quantity" min="1" :required="mode !== 'adjustment'"
+                       class="input input-bordered input-sm bg-white" />
+            </label>
+
+            <label class="form-control" x-show="mode === 'adjustment'">
+                <span class="label-text text-sm font-medium mb-1">Verified Physical Count *</span>
+                <input type="number" x-model.number="form.new_quantity" min="0" :required="mode === 'adjustment'"
+                       class="input input-bordered input-sm bg-white" />
+            </label>
+
+            <label class="form-control">
+                <span class="label-text text-sm font-medium mb-1">Reference</span>
+                <input type="text" x-model="form.reference" placeholder="PO-2026-041 / COUNT-Q1"
+                       class="input input-bordered input-sm bg-white" />
+            </label>
+
+            <label class="form-control">
+                <span class="label-text text-sm font-medium mb-1">Reason <span x-show="mode === 'adjustment'">*</span></span>
+                <textarea x-model="form.reason" rows="2" :required="mode === 'adjustment'"
+                          placeholder="Supplier shipment, damaged write-off, cycle count..."
+                          class="textarea textarea-bordered bg-white"></textarea>
+            </label>
+
+            <button type="submit" class="btn btn-primary btn-sm w-full" :disabled="submitting">
+                <span x-show="submitting" class="loading loading-spinner loading-xs"></span>
+                <span x-text="buttonLabel()"></span>
+            </button>
+        </form>
+    </div>
+
+    <!-- Live stock health table giving immediate visibility before adjusting -->
+    <div class="lg:col-span-2 bg-white rounded-xl border border-slate-200 shadow-sm overflow-x-auto">
+        <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
+            <h2 class="text-sm font-semibold text-slate-900">Current Stock Snapshot</h2>
+            <a href="/inventory/transactions" class="text-xs text-blue-600 hover:underline">View full ledger &rarr;</a>
+        </div>
+        <table class="table table-zebra w-full text-sm">
+            <thead class="bg-slate-50 text-slate-600">
+                <tr>
+                    <th>SKU</th>
+                    <th>Product</th>
+                    <th class="text-right">On Hand</th>
+                    <th class="text-right">Min</th>
+                    <th>Status</th>
+                    <th class="text-right">Select</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for p in products %}
+                <tr>
+                    <td class="font-mono text-xs">{{ p.sku }}</td>
+                    <td class="font-medium">{{ p.name }}</td>
+                    <td class="text-right tabular-nums font-semibold">{{ p.quantity_on_hand }}</td>
+                    <td class="text-right tabular-nums text-slate-500">{{ p.min_stock_level }}</td>
+                    <td>
+                        <span class="badge badge-sm {% if p.stock_status == 'out_of_stock' %}badge-error text-white{% elif p.stock_status == 'low_stock' %}badge-warning{% else %}badge-success text-white{% endif %}">
+                            {{ p.stock_status.replace('_', ' ').title() }}
+                        </span>
+                    </td>
+                    <td class="text-right">
+                        <button type="button" class="btn btn-ghost btn-xs text-blue-600"
+                                @click="form.product_id = {{ p.id }}">Choose</button>
+                    </td>
+                </tr>
+                {% else %}
+                <tr><td colspan="6" class="text-center py-8 text-slate-500">No products available yet.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+function stockManager() {
+    const params = new URLSearchParams(window.location.search);
+    const preselected = params.get('product_id');
+    return {
+        mode: 'stock_in',
+        submitting: false,
+        form: {
+            product_id: preselected ? Number(preselected) : '',
+            quantity: 1,
+            new_quantity: 0,
+            reference: '',
+            reason: '',
+        },
+        buttonLabel() {
+            if (this.mode === 'stock_in') return 'Record Stock In';
+            if (this.mode === 'stock_out') return 'Record Stock Out';
+            return 'Apply Stock Adjustment';
+        },
+        async submit() {
+            this.submitting = true;
+            try {
+                let endpoint = '/api/v1/inventory/stock-in';
+                let payload = {
+                    product_id: Number(this.form.product_id),
+                    quantity: Number(this.form.quantity),
+                    reference: this.form.reference || null,
+                    reason: this.form.reason || null,
+                };
+                if (this.mode === 'stock_out') {
+                    endpoint = '/api/v1/inventory/stock-out';
+                } else if (this.mode === 'adjustment') {
+                    endpoint = '/api/v1/inventory/adjust';
+                    payload = {
+                        product_id: Number(this.form.product_id),
+                        new_quantity: Number(this.form.new_quantity),
+                        reference: this.form.reference || null,
+                        reason: this.form.reason,
+                    };
+                }
+                const tx = await StockSenseAPI.request(endpoint, { method: 'POST', body: JSON.stringify(payload) });
+                StockSenseAPI.toast(`Stock updated: ${tx.previous_quantity} → ${tx.new_quantity}`, 'success');
+                setTimeout(() => window.location.reload(), 500);
+            } catch (err) {
+                StockSenseAPI.toast(err.message, 'error');
+            } finally {
+                this.submitting = false;
+            }
+        }
+    };
+}
+</script>
+{% endblock %}
