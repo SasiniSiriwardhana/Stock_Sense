@@ -1,0 +1,155 @@
+{% extends "base.html" %}
+{% block title %}User Management{% endblock %}
+{% block page_heading %}User Management{% endblock %}
+{% block page_subheading %}Manage team accounts, role assignments, and active access status{% endblock %}
+
+{% block content %}
+<div x-data="userManager()" x-init="loadUsers()" class="space-y-6">
+    <div class="flex flex-wrap items-center justify-between gap-3">
+        <div class="flex items-center gap-2">
+            <input type="search" x-model="search" @input.debounce.300ms="loadUsers()"
+                   placeholder="Search by name or email..." class="input input-bordered input-sm bg-white w-64" />
+        </div>
+        <button class="btn btn-primary btn-sm" @click="openCreateModal()">Add User</button>
+    </div>
+
+    <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-x-auto">
+        <table class="table table-zebra w-full text-sm">
+            <thead class="bg-slate-50 text-slate-600">
+                <tr>
+                    <th>Name</th>
+                    <th>Email</th>
+                    <th>Role</th>
+                    <th>Status</th>
+                    <th>Last Login</th>
+                    <th class="text-right">Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                <template x-if="loading">
+                    <tr><td colspan="6" class="text-center py-8 text-slate-500">Loading users...</td></tr>
+                </template>
+                <template x-for="account in users" :key="account.id">
+                    <tr>
+                        <td class="font-medium text-slate-900" x-text="account.full_name"></td>
+                        <td x-text="account.email"></td>
+                        <td>
+                            <span class="badge badge-sm uppercase"
+                                  :class="account.role === 'admin' ? 'badge-primary text-white' : 'badge-ghost'"
+                                  x-text="account.role"></span>
+                        </td>
+                        <td>
+                            <span class="badge badge-sm"
+                                  :class="account.is_active ? 'badge-success text-white' : 'badge-error text-white'"
+                                  x-text="account.is_active ? 'Active' : 'Disabled'"></span>
+                        </td>
+                        <td class="text-slate-500" x-text="account.last_login_at ? StockSenseAPI.formatDate(account.last_login_at) : 'Never'"></td>
+                        <td class="text-right space-x-1">
+                            <button class="btn btn-ghost btn-xs" @click="toggleRole(account)">Switch Role</button>
+                            <button class="btn btn-ghost btn-xs"
+                                    :class="account.is_active ? 'text-red-600' : 'text-emerald-600'"
+                                    @click="toggleActive(account)"
+                                    x-text="account.is_active ? 'Deactivate' : 'Activate'"></button>
+                        </td>
+                    </tr>
+                </template>
+            </tbody>
+        </table>
+    </div>
+
+    <!-- Modal for provisioning new Staff or Admin accounts -->
+    <dialog id="user-create-modal" class="modal">
+        <div class="modal-box bg-white">
+            <h3 class="font-bold text-lg mb-4">Create Team Account</h3>
+            <form @submit.prevent="createUser()" class="space-y-3">
+                <label class="form-control">
+                    <span class="label-text text-sm mb-1">Full Name</span>
+                    <input type="text" x-model="form.full_name" required class="input input-bordered input-sm bg-white" />
+                </label>
+                <label class="form-control">
+                    <span class="label-text text-sm mb-1">Email</span>
+                    <input type="email" x-model="form.email" required class="input input-bordered input-sm bg-white" />
+                </label>
+                <label class="form-control">
+                    <span class="label-text text-sm mb-1">Temporary Password</span>
+                    <input type="password" x-model="form.password" required minlength="8" class="input input-bordered input-sm bg-white" />
+                </label>
+                <label class="form-control">
+                    <span class="label-text text-sm mb-1">Role</span>
+                    <select x-model="form.role" class="select select-bordered select-sm bg-white">
+                        <option value="staff">Staff</option>
+                        <option value="admin">Admin</option>
+                    </select>
+                </label>
+                <div class="modal-action">
+                    <button type="button" class="btn btn-ghost btn-sm" onclick="document.getElementById('user-create-modal').close()">Cancel</button>
+                    <button type="submit" class="btn btn-primary btn-sm">Create Account</button>
+                </div>
+            </form>
+        </div>
+    </dialog>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+function userManager() {
+    return {
+        users: [],
+        search: '',
+        loading: false,
+        form: { full_name: '', email: '', password: '', role: 'staff' },
+        async loadUsers() {
+            this.loading = true;
+            try {
+                const q = this.search ? `?search=${encodeURIComponent(this.search)}` : '';
+                this.users = await StockSenseAPI.request(`/api/v1/users${q}`);
+            } catch (err) {
+                StockSenseAPI.toast(err.message, 'error');
+            } finally {
+                this.loading = false;
+            }
+        },
+        openCreateModal() {
+            this.form = { full_name: '', email: '', password: '', role: 'staff' };
+            document.getElementById('user-create-modal').showModal();
+        },
+        async createUser() {
+            try {
+                await StockSenseAPI.request('/api/v1/users', { method: 'POST', body: JSON.stringify(this.form) });
+                document.getElementById('user-create-modal').close();
+                StockSenseAPI.toast('User account created.', 'success');
+                await this.loadUsers();
+            } catch (err) {
+                StockSenseAPI.toast(err.message, 'error');
+            }
+        },
+        async toggleRole(account) {
+            const nextRole = account.role === 'admin' ? 'staff' : 'admin';
+            try {
+                await StockSenseAPI.request(`/api/v1/users/${account.id}`, {
+                    method: 'PATCH',
+                    body: JSON.stringify({ role: nextRole })
+                });
+                StockSenseAPI.toast(`Updated role to ${nextRole}.`, 'success');
+                await this.loadUsers();
+            } catch (err) {
+                StockSenseAPI.toast(err.message, 'error');
+            }
+        },
+        async toggleActive(account) {
+            try {
+                await StockSenseAPI.request(`/api/v1/users/${account.id}`, {
+                    method: 'PATCH',
+                    body: JSON.stringify({ is_active: !account.is_active })
+                });
+                StockSenseAPI.toast('Account status updated.', 'success');
+                await this.loadUsers();
+            } catch (err) {
+                StockSenseAPI.toast(err.message, 'error');
+            }
+        }
+    };
+}
+</script>
+{% endblock %}
