@@ -1,0 +1,81 @@
+{% extends "base.html" %}
+{% block title %}Alerts & Notifications{% endblock %}
+{% block page_heading %}Alerts &amp; Notifications{% endblock %}
+{% block page_subheading %}Real-time stock alerts, completed sales, and reorder suggestions{% endblock %}
+
+{% block content %}
+<div x-data="notificationsCenter()" x-init="loadAlerts()" class="space-y-5 max-w-4xl">
+    <div class="flex flex-wrap items-center justify-between gap-3">
+        <label class="flex items-center gap-2 text-sm text-slate-600 cursor-pointer">
+            <input type="checkbox" x-model="unreadOnly" @change="loadAlerts()" class="checkbox checkbox-sm checkbox-primary" />
+            <span>Show unread only</span>
+        </label>
+        <button class="btn btn-outline btn-sm" @click="markAllRead()">Mark All as Read</button>
+    </div>
+
+    <div class="space-y-3">
+        <template x-if="!loading && items.length === 0">
+            <div class="bg-white rounded-xl border border-slate-200 p-10 text-center text-slate-500">
+                You're all caught up — no matching alerts right now.
+            </div>
+        </template>
+        <template x-for="alert in items" :key="alert.id">
+            <div class="bg-white rounded-xl border p-4 flex items-start justify-between gap-4 shadow-sm transition"
+                 :class="alert.is_read ? 'border-slate-200 opacity-75' : 'border-blue-200 ring-1 ring-blue-100'">
+                <div class="space-y-1">
+                    <div class="flex items-center gap-2">
+                        <span class="badge badge-xs uppercase"
+                              :class="alert.severity === 'error' ? 'badge-error text-white' : (alert.severity === 'warning' ? 'badge-warning' : (alert.severity === 'success' ? 'badge-success text-white' : 'badge-info text-white'))"
+                              x-text="alert.notification_type.replace('_', ' ')"></span>
+                        <span class="text-[11px] text-slate-400" x-text="StockSenseAPI.formatDate(alert.created_at)"></span>
+                    </div>
+                    <h3 class="text-sm font-semibold text-slate-900" x-text="alert.title"></h3>
+                    <p class="text-xs text-slate-600" x-text="alert.message"></p>
+                </div>
+                <button x-show="!alert.is_read" class="btn btn-ghost btn-xs shrink-0" @click="markRead(alert)">
+                    Dismiss
+                </button>
+            </div>
+        </template>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+function notificationsCenter() {
+    return {
+        items: [],
+        unreadOnly: false,
+        loading: false,
+        async loadAlerts() {
+            this.loading = true;
+            try {
+                this.items = await StockSenseAPI.request(`/api/v1/notifications?unread_only=${this.unreadOnly}`);
+            } catch (err) {
+                StockSenseAPI.toast(err.message, 'error');
+            } finally {
+                this.loading = false;
+            }
+        },
+        async markRead(alert) {
+            try {
+                await StockSenseAPI.request(`/api/v1/notifications/${alert.id}/read`, { method: 'POST' });
+                await this.loadAlerts();
+            } catch (err) {
+                StockSenseAPI.toast(err.message, 'error');
+            }
+        },
+        async markAllRead() {
+            try {
+                const res = await StockSenseAPI.request('/api/v1/notifications/mark-all-read', { method: 'POST' });
+                StockSenseAPI.toast(res.message, 'success');
+                await this.loadAlerts();
+            } catch (err) {
+                StockSenseAPI.toast(err.message, 'error');
+            }
+        }
+    };
+}
+</script>
+{% endblock %}
