@@ -1,0 +1,45 @@
+# Python bytecode and cache directories generated at runtime
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+
+# Virtual environments kept outside version control
+.venv/
+venv/
+env/
+ENV/
+
+# Environment configuration files containing local secrets or credentials
+.env
+.env.local
+.env.*.local
+
+# Local test and temporary SQLite databases created by automated tests
+*.db
+*.sqlite
+*.sqlite3
+
+# Pytest and coverage artifacts
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Editor and operating system metadata
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Build, distribution, and packaging outputs
+dist/
+build/
+*.egg-info/
+.mypy_cache/
+.ruff_cache/
+
+# Runtime logs and temporary exports
+logs/
+*.log
+exports/*.csv

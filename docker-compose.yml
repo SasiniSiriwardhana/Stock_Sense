@@ -1,0 +1,23 @@
+# Local PostgreSQL service definition so developers can start the exact database
+# engine expected by StockSense without installing PostgreSQL system-wide.
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: stocksense_postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: stocksense_db
+      POSTGRES_USER: stocksense_user
+      POSTGRES_PASSWORD: change_me
+    ports:
+      - "5432:5432"
+    volumes:
+      - stocksense_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U stocksense_user -d stocksense_db"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  stocksense_pgdata:

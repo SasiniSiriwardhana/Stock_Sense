@@ -1,0 +1,30 @@
+# Core FastAPI web framework and ASGI server
+fastapi>=0.115.0
+uvicorn[standard]>=0.32.0
+jinja2>=3.1.4
+python-multipart>=0.0.12
+
+# Data validation and environment-backed settings management
+pydantic>=2.9.0
+pydantic-settings>=2.6.0
+email-validator>=2.2.0
+python-dotenv>=1.0.1
+
+# Relational database ORM, PostgreSQL driver, and schema migrations
+SQLAlchemy>=2.0.35
+alembic>=1.13.3
+psycopg2-binary>=2.9.9
+
+# Authentication, JWT tokens, and password hashing utilities
+python-jose[cryptography]>=3.3.0
+argon2-cffi>=23.1.0
+bcrypt>=4.2.0
+
+# Data analytics and machine-learning demand forecasting stack
+pandas>=2.2.0
+numpy>=1.26.0
+scikit-learn>=1.5.0
+
+# Automated backend and API integration testing dependencies
+pytest>=8.3.0
+httpx>=0.27.2
