@@ -1,0 +1,107 @@
+{% extends "base.html" %}
+{% block title %}Reports & Analytics{% endblock %}
+{% block page_heading %}Reports &amp; Business Analytics{% endblock %}
+{% block page_subheading %}Generate filterable database reports and export CSV spreadsheets{% endblock %}
+
+{% block content %}
+<div x-data="reportsPage()" x-init="loadReport()" class="space-y-5">
+    <div class="bg-white rounded-xl border border-slate-200 shadow-sm p-4 flex flex-wrap items-end gap-3">
+        <label class="form-control">
+            <span class="label-text text-xs font-medium mb-1">Report Type</span>
+            <select x-model="reportType" @change="loadReport()" class="select select-bordered select-sm bg-white w-56">
+                <option value="inventory">Inventory Report</option>
+                <option value="sales">Sales Report</option>
+                <option value="stock_movement">Stock Movement Report</option>
+                <option value="supplier">Supplier Report</option>
+                <option value="product_performance">Product Performance Report</option>
+                <option value="forecasting">Demand Forecasting Report</option>
+            </select>
+        </label>
+
+        <label class="form-control">
+            <span class="label-text text-xs font-medium mb-1">Category Filter</span>
+            <select x-model="categoryId" @change="loadReport()" class="select select-bordered select-sm bg-white w-44">
+                <option value="">All Categories</option>
+                {% for cat in categories %}
+                <option value="{{ cat.id }}">{{ cat.name }}</option>
+                {% endfor %}
+            </select>
+        </label>
+
+        <label class="form-control">
+            <span class="label-text text-xs font-medium mb-1">Product Filter</span>
+            <select x-model="productId" @change="loadReport()" class="select select-bordered select-sm bg-white w-48">
+                <option value="">All Products</option>
+                {% for p in products %}
+                <option value="{{ p.id }}">{{ p.sku }} — {{ p.name }}</option>
+                {% endfor %}
+            </select>
+        </label>
+
+        <div class="flex-1"></div>
+        <a :href="csvUrl()" class="btn btn-primary btn-sm">Export CSV</a>
+    </div>
+
+    <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-x-auto">
+        <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
+            <h2 class="text-sm font-semibold text-slate-900" x-text="report.title || 'Loading report...'"></h2>
+            <span class="badge badge-ghost badge-sm" x-text="`${report.row_count || 0} rows`"></span>
+        </div>
+        <table class="table table-zebra w-full text-sm">
+            <thead class="bg-slate-50 text-slate-600">
+                <tr>
+                    <template x-for="col in report.columns" :key="col">
+                        <th x-text="col"></th>
+                    </template>
+                </tr>
+            </thead>
+            <tbody>
+                <template x-if="!loading && (!report.rows || report.rows.length === 0)">
+                    <tr><td :colspan="(report.columns || []).length || 1" class="text-center py-10 text-slate-500">No records matched the selected report criteria.</td></tr>
+                </template>
+                <template x-for="(row, idx) in report.rows" :key="idx">
+                    <tr>
+                        <template x-for="col in report.columns" :key="col">
+                            <td class="whitespace-nowrap" x-text="row[col]"></td>
+                        </template>
+                    </tr>
+                </template>
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+function reportsPage() {
+    return {
+        reportType: 'inventory',
+        categoryId: '',
+        productId: '',
+        loading: false,
+        report: { title: '', columns: [], rows: [], row_count: 0 },
+        queryParams() {
+            const p = new URLSearchParams();
+            if (this.categoryId) p.set('category_id', this.categoryId);
+            if (this.productId) p.set('product_id', this.productId);
+            const s = p.toString();
+            return s ? `?${s}` : '';
+        },
+        csvUrl() {
+            return `/api/v1/reports/${this.reportType}/export${this.queryParams()}`;
+        },
+        async loadReport() {
+            this.loading = true;
+            try {
+                this.report = await StockSenseAPI.request(`/api/v1/reports/${this.reportType}${this.queryParams()}`);
+            } catch (err) {
+                StockSenseAPI.toast(err.message, 'error');
+            } finally {
+                this.loading = false;
+            }
+        }
+    };
+}
+</script>
+{% endblock %}
