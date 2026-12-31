@@ -1,0 +1,145 @@
+{% extends "base.html" %}
+{% block title %}Products{% endblock %}
+{% block page_heading %}Product Catalog{% endblock %}
+{% block page_subheading %}Search, filter, sort, and manage SKUs across your inventory{% endblock %}
+
+{% block content %}
+<div x-data="productCatalog()" x-init="init()" class="space-y-5">
+    <!-- Toolbar with live search, category/status filters, sort controls, and create button -->
+    <div class="bg-white rounded-xl border border-slate-200 p-4 flex flex-wrap items-center gap-3">
+        <input type="search" x-model="filters.search" @input.debounce.250ms="loadProducts()"
+               placeholder="Search name, SKU, or description..."
+               class="input input-bordered input-sm bg-white w-full sm:w-64" />
+
+        <select x-model="filters.category_id" @change="loadProducts()" class="select select-bordered select-sm bg-white">
+            <option value="">All Categories</option>
+            {% for cat in categories %}
+            <option value="{{ cat.id }}">{{ cat.name }}</option>
+            {% endfor %}
+        </select>
+
+        <select x-model="filters.stock_status" @change="loadProducts()" class="select select-bordered select-sm bg-white">
+            <option value="">All Stock Levels</option>
+            <option value="in_stock">In Stock</option>
+            <option value="low_stock">Low Stock</option>
+            <option value="out_of_stock">Out of Stock</option>
+        </select>
+
+        <select x-model="filters.sort_by" @change="loadProducts()" class="select select-bordered select-sm bg-white">
+            <option value="name">Sort: Name</option>
+            <option value="sku">Sort: SKU</option>
+            <option value="quantity">Sort: Stock Qty</option>
+            <option value="selling_price">Sort: Selling Price</option>
+            <option value="updated_at">Sort: Recently Updated</option>
+        </select>
+
+        <button class="btn btn-ghost btn-sm" @click="toggleSortDir()" x-text="filters.sort_dir === 'asc' ? 'Asc ↑' : 'Desc ↓'"></button>
+
+        <div class="flex-1"></div>
+        {% if user.role.value == 'admin' %}
+        <a href="/products/new" class="btn btn-primary btn-sm">Add Product</a>
+        {% endif %}
+    </div>
+
+    <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-x-auto">
+        <table class="table table-zebra w-full text-sm">
+            <thead class="bg-slate-50 text-slate-600">
+                <tr>
+                    <th>SKU</th>
+                    <th>Product</th>
+                    <th>Category</th>
+                    <th>Supplier</th>
+                    <th class="text-right">Purchase</th>
+                    <th class="text-right">Selling</th>
+                    <th class="text-right">On Hand</th>
+                    <th>Status</th>
+                    <th class="text-right">Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                <template x-if="loading">
+                    <tr><td colspan="9" class="text-center py-10 text-slate-500">Loading products...</td></tr>
+                </template>
+                <template x-if="!loading && products.length === 0">
+                    <tr>
+                        <td colspan="9" class="text-center py-12">
+                            <p class="text-slate-600 font-medium">No matching products found</p>
+                            <p class="text-xs text-slate-400 mt-1">Adjust your filters or add a new SKU to get started.</p>
+                        </td>
+                    </tr>
+                </template>
+                <template x-for="product in products" :key="product.id">
+                    <tr>
+                        <td class="font-mono text-xs text-slate-600" x-text="product.sku"></td>
+                        <td>
+                            <a :href="`/products/${product.id}`" class="font-medium text-blue-600 hover:underline" x-text="product.name"></a>
+                        </td>
+                        <td x-text="product.category_name || '—'"></td>
+                        <td x-text="product.supplier_name || '—'"></td>
+                        <td class="text-right tabular-nums" x-text="StockSenseAPI.formatCurrency(product.purchase_price)"></td>
+                        <td class="text-right tabular-nums font-medium" x-text="StockSenseAPI.formatCurrency(product.selling_price)"></td>
+                        <td class="text-right tabular-nums font-semibold" x-text="product.quantity_on_hand"></td>
+                        <td>
+                            <span class="badge badge-sm"
+                                  :class="StockSenseAPI.statusBadgeClass(product.stock_status)"
+                                  x-text="StockSenseAPI.statusLabel(product.stock_status)"></span>
+                        </td>
+                        <td class="text-right whitespace-nowrap space-x-1">
+                            <a :href="`/products/${product.id}`" class="btn btn-ghost btn-xs">View</a>
+                            {% if user.role.value == 'admin' %}
+                            <a :href="`/products/${product.id}/edit`" class="btn btn-ghost btn-xs">Edit</a>
+                            <button class="btn btn-ghost btn-xs text-red-600" @click="removeProduct(product)">Delete</button>
+                            {% endif %}
+                        </td>
+                    </tr>
+                </template>
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+function productCatalog() {
+    return {
+        products: [],
+        loading: false,
+        filters: { search: '', category_id: '', stock_status: '', sort_by: 'name', sort_dir: 'asc' },
+        async init() {
+            await this.loadProducts();
+        },
+        toggleSortDir() {
+            this.filters.sort_dir = this.filters.sort_dir === 'asc' ? 'desc' : 'asc';
+            this.loadProducts();
+        },
+        async loadProducts() {
+            this.loading = true;
+            const params = new URLSearchParams();
+            Object.entries(this.filters).forEach(([k, v]) => { if (v) params.set(k, v); });
+            try {
+                this.products = await StockSenseAPI.request(`/api/v1/products?${params.toString()}`);
+            } catch (err) {
+                StockSenseAPI.toast(err.message, 'error');
+            } finally {
+                this.loading = false;
+            }
+        },
+        async removeProduct(product) {
+            const ok = await StockSenseAPI.confirm(
+                'Delete Product',
+                `Remove "${product.name}" (${product.sku})? Products with past sales will be safely archived.`
+            );
+            if (!ok) return;
+            try {
+                const res = await StockSenseAPI.request(`/api/v1/products/${product.id}`, { method: 'DELETE' });
+                StockSenseAPI.toast(res.message, 'success');
+                await this.loadProducts();
+            } catch (err) {
+                StockSenseAPI.toast(err.message, 'error');
+            }
+        }
+    };
+}
+</script>
+{% endblock %}
