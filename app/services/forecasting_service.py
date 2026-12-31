@@ -109,14 +109,19 @@ def _load_daily_demand_series(
 def _engineer_time_features(df: pd.DataFrame) -> pd.DataFrame:
     """Compute strictly backward-looking calendar, lag, and rolling features."""
     feat = df.copy()
+    # Calendar features capture weekly shopping cycles and monthly/seasonal shifts
     feat["day_of_week"] = feat["date"].dt.dayofweek
     feat["day_of_month"] = feat["date"].dt.day
     feat["month"] = feat["date"].dt.month
+    # Monotonic index lets tree splits approximate long-term upward or downward drift
     feat["trend_index"] = np.arange(len(feat), dtype=float)
 
+    # Shifting demand by 1 day guarantees the target day's sales never enter its own features
     shifted = feat["demand"].shift(1)
     feat["lag_1"] = shifted
+    # Same-weekday lag one week prior captures recurring weekday/weekend patterns
     feat["lag_7"] = feat["demand"].shift(7)
+    # Short-term and bi-weekly moving averages smooth out noisy single-day spikes
     feat["rolling_7"] = shifted.rolling(window=7, min_periods=1).mean()
     feat["rolling_14"] = shifted.rolling(window=14, min_periods=1).mean()
 
@@ -132,6 +137,7 @@ def _train_and_forecast(
     feature_df = _engineer_time_features(daily_df)
 
     # Reserve the final 20% chronologically as a leak-free evaluation holdout
+    # Random shuffling is intentionally avoided because future sales cannot inform past tests
     split_index = max(1, int(len(feature_df) * 0.8))
     if split_index >= len(feature_df):
         split_index = len(feature_df) - 1
@@ -139,6 +145,7 @@ def _train_and_forecast(
     train_df = feature_df.iloc[:split_index]
     test_df = feature_df.iloc[split_index:]
 
+    # Constrain tree depth and leaf size to reduce overfitting on typical SME sales volumes
     eval_model = RandomForestRegressor(
         n_estimators=120,
         max_depth=8,
@@ -146,8 +153,10 @@ def _train_and_forecast(
         random_state=42,
     )
     eval_model.fit(train_df[FEATURE_COLUMNS], train_df["demand"])
+    # Clip negative predictions to zero because physical unit demand cannot be negative
     test_preds = np.clip(eval_model.predict(test_df[FEATURE_COLUMNS]), 0.0, None)
 
+    # MAE measures average unit error; RMSE penalizes larger miss-forecasts more strongly
     mae = float(mean_absolute_error(test_df["demand"], test_preds))
     rmse = float(math.sqrt(mean_squared_error(test_df["demand"], test_preds)))
 
@@ -160,12 +169,14 @@ def _train_and_forecast(
     )
     final_model.fit(feature_df[FEATURE_COLUMNS], feature_df["demand"])
 
+    # Maintain a rolling list of actual + predicted values for recursive multi-step forecasting
     history = list(daily_df["demand"].astype(float).values)
     last_date = daily_df["date"].max()
     base_trend = float(len(daily_df))
     total_predicted = 0.0
 
     for step in range(1, horizon_days + 1):
+        # Compute each future day's lag and rolling statistics strictly from prior values
         future_date = last_date + timedelta(days=step)
         lag_1 = history[-1]
         lag_7 = history[-7] if len(history) >= 7 else float(np.mean(history))
@@ -186,6 +197,7 @@ def _train_and_forecast(
                 }
             ]
         )
+        # Feed today's prediction back into history so the next step rolls smoothly forward
         day_pred = float(max(0.0, final_model.predict(row[FEATURE_COLUMNS])[0]))
         history.append(day_pred)
         total_predicted += day_pred

@@ -77,6 +77,7 @@ def create_sale(
     for line in payload.items:
         requested_by_product[line.product_id] = requested_by_product.get(line.product_id, 0) + line.quantity
 
+    # Pre-validate every SKU before writing any header or line-item rows
     products_by_id: Dict[int, Product] = {}
     for product_id, total_qty in requested_by_product.items():
         product = db.get(Product, product_id)
@@ -95,10 +96,13 @@ def create_sale(
 
         for line in payload.items:
             product = products_by_id[line.product_id]
+            # Snapshot selling price at checkout time so future price edits preserve past receipts
             unit_price = Decimal(product.selling_price)
+            # Round to 2 decimal places with Decimal to prevent binary floating-point drift
             gross_line = (unit_price * line.quantity).quantize(Decimal("0.01"))
             line_discount = Decimal(line.discount_amount).quantize(Decimal("0.01"))
 
+            # Reject negative line totals caused by discounts larger than the gross line price
             if line_discount > gross_line:
                 raise ValidationError(
                     f"Discount for '{product.name}' cannot exceed line subtotal ({gross_line})."
@@ -117,6 +121,7 @@ def create_sale(
                 )
             )
 
+        # Ensure order-level discounts also cannot push final receipt total below zero
         order_discount = Decimal(payload.discount_amount).quantize(Decimal("0.01"))
         if order_discount > subtotal:
             raise ValidationError(f"Order discount ({order_discount}) cannot exceed subtotal ({subtotal}).")
@@ -136,6 +141,7 @@ def create_sale(
             items=sale_items,
         )
         db.add(sale)
+        # Flush assigns sale.id before dependent stock-out entries commit
         db.flush()
 
         # Deduct stock and emit stock-out ledger records inside the same uncommitted transaction
@@ -153,6 +159,7 @@ def create_sale(
                 created_at=sale_date,
             )
 
+        # Skip live alert feed noise when seeding historical demonstration sales
         if not is_demo_data:
             notification_service.emit_sale_notification(
                 db=db,
