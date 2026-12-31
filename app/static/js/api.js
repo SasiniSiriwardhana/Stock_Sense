@@ -37,11 +37,13 @@ window.StockSenseAPI = (function () {
             'Content-Type': 'application/json',
             ...(options.headers || {}),
         };
+        // Prefer an explicit bearer header when available, falling back to HttpOnly cookies
         const token = getToken();
         if (token && !headers.Authorization) {
             headers.Authorization = `Bearer ${token}`;
         }
 
+        // same-origin ensures HttpOnly auth cookies accompany every API request
         const response = await fetch(url, {
             credentials: 'same-origin',
             ...options,
@@ -49,6 +51,7 @@ window.StockSenseAPI = (function () {
         });
 
         let payload = null;
+        // Parse JSON only when the server advertises JSON to handle CSV or empty responses safely
         const contentType = response.headers.get('content-type') || '';
         if (contentType.includes('application/json')) {
             payload = await response.json();
@@ -66,6 +69,7 @@ window.StockSenseAPI = (function () {
                     message = String(payload.detail);
                 }
             }
+            // Attach HTTP status so callers can distinguish 401 expiry from 422 validation errors
             const err = new Error(message);
             err.status = response.status;
             throw err;

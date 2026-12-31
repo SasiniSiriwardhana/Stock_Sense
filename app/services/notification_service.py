@@ -88,6 +88,7 @@ def evaluate_product_stock_alert(db: Session, product: Product, commit: bool = F
             dedup_key=f"out_of_stock:{product.id}",
         )
     elif product.quantity_on_hand <= product.min_stock_level:
+        # Mark any prior out_of_stock alert read once partial restocking restores units above zero
         db.execute(
             update(Notification)
             .where(
@@ -96,6 +97,7 @@ def evaluate_product_stock_alert(db: Session, product: Product, commit: bool = F
             )
             .values(is_read=True)
         )
+        # Emit a single unread low-stock alert keyed to this product ID
         _create_if_not_duplicate(
             db=db,
             notification_type=NotificationType.LOW_STOCK,

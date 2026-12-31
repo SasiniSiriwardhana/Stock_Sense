@@ -18,6 +18,7 @@ window.StockSenseCharts = (function () {
     function renderSalesTrend(canvasId, points) {
         const el = document.getElementById(canvasId);
         if (!el || !window.Chart) return;
+        // Destroy any existing instance on this canvas before mounting updated data
         reset(canvasId);
 
         registry[canvasId] = new Chart(el, {
@@ -32,6 +33,7 @@ window.StockSenseCharts = (function () {
                     borderWidth: 2,
                     tension: 0.3,
                     fill: true,
+                    // Keep idle markers subtle while enlarging hovered points for inspection
                     pointRadius: 2,
                     pointHoverRadius: 5,
                 }],
@@ -41,6 +43,7 @@ window.StockSenseCharts = (function () {
                 maintainAspectRatio: false,
                 plugins: { legend: { display: false } },
                 scales: {
+                    // Cap X-axis labels so 30-day charts remain legible on mobile screens
                     x: { grid: { display: false }, ticks: { maxTicksLimit: 8, color: '#64748b' } },
                     y: { beginAtZero: true, grid: { color: '#f1f5f9' }, ticks: { color: '#64748b' } },
                 },
