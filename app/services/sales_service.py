@@ -19,6 +19,7 @@ from app.models.sale import Sale, SaleItem
 from app.models.stock_transaction import TransactionType
 from app.models.user import User
 from app.schemas.sale import SaleCreate, SaleItemRead, SaleRead
+from app.services import notification_service
 from app.services.inventory_service import apply_stock_change
 
 
@@ -150,6 +151,14 @@ def create_sale(
                 is_demo_data=is_demo_data,
                 commit=False,
                 created_at=sale_date,
+            )
+
+        if not is_demo_data:
+            notification_service.emit_sale_notification(
+                db=db,
+                sale_number=sale_number,
+                total_amount=f"{total_amount:.2f}",
+                commit=False,
             )
 
         db.commit()

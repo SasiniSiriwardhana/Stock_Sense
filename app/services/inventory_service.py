@@ -24,6 +24,7 @@ from app.schemas.inventory import (
     StockMovementRequest,
     StockTransactionRead,
 )
+from app.services import notification_service
 
 
 def _lock_product(db: Session, product_id: int) -> Product:
@@ -112,6 +113,10 @@ def apply_stock_change(
     tx = StockTransaction(**tx_kwargs)
     db.add(tx)
 
+    # Evaluate deduplicated low/out-of-stock alerts inside the same transaction
+    if not is_demo_data:
+        notification_service.evaluate_product_stock_alert(db, product, commit=False)
+
     if commit:
         db.commit()
         db.refresh(tx)
@@ -174,6 +179,7 @@ def adjust_stock(db: Session, payload: StockAdjustmentRequest, actor: Optional[U
         created_by_user_id=actor.id if actor else None,
     )
     db.add(tx)
+    notification_service.evaluate_product_stock_alert(db, product, commit=False)
     db.commit()
     db.refresh(tx)
     return _to_transaction_read(tx)
