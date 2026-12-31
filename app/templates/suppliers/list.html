@@ -1,0 +1,162 @@
+{% extends "base.html" %}
+{% block title %}Suppliers{% endblock %}
+{% block page_heading %}Suppliers{% endblock %}
+{% block page_subheading %}Manage vendor contacts, delivery lead times, and supplied inventory{% endblock %}
+
+{% block content %}
+<div x-data="supplierManager()" x-init="loadSuppliers()" class="space-y-5">
+    <div class="flex flex-wrap items-center justify-between gap-3">
+        <input type="search" x-model="search" @input.debounce.250ms="loadSuppliers()"
+               placeholder="Search supplier, contact, or email..." class="input input-bordered input-sm bg-white w-72" />
+        {% if user.role.value == 'admin' %}
+        <button class="btn btn-primary btn-sm" @click="openModal()">Add Supplier</button>
+        {% endif %}
+    </div>
+
+    <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-x-auto">
+        <table class="table table-zebra w-full text-sm">
+            <thead class="bg-slate-50 text-slate-600">
+                <tr>
+                    <th>Supplier</th>
+                    <th>Contact</th>
+                    <th>Email / Phone</th>
+                    <th class="text-right">Lead Time</th>
+                    <th class="text-right">SKUs</th>
+                    <th class="text-right">Stock Units</th>
+                    <th>Status</th>
+                    {% if user.role.value == 'admin' %}<th class="text-right">Actions</th>{% endif %}
+                </tr>
+            </thead>
+            <tbody>
+                <template x-if="!loading && suppliers.length === 0">
+                    <tr><td colspan="8" class="text-center py-10 text-slate-500">No suppliers registered yet.</td></tr>
+                </template>
+                <template x-for="sup in suppliers" :key="sup.id">
+                    <tr>
+                        <td class="font-medium text-slate-900" x-text="sup.name"></td>
+                        <td x-text="sup.contact_person || '—'"></td>
+                        <td>
+                            <div class="text-xs" x-text="sup.email || '—'"></div>
+                            <div class="text-xs text-slate-500" x-text="sup.phone || ''"></div>
+                        </td>
+                        <td class="text-right tabular-nums" x-text="`${sup.lead_time_days}d`"></td>
+                        <td class="text-right tabular-nums" x-text="sup.product_count"></td>
+                        <td class="text-right tabular-nums font-medium" x-text="sup.total_units_stocked"></td>
+                        <td>
+                            <span class="badge badge-sm"
+                                  :class="sup.is_active ? 'badge-success text-white' : 'badge-ghost'"
+                                  x-text="sup.is_active ? 'Active' : 'Inactive'"></span>
+                        </td>
+                        {% if user.role.value == 'admin' %}
+                        <td class="text-right whitespace-nowrap space-x-1">
+                            <button class="btn btn-ghost btn-xs" @click="openModal(sup)">Edit</button>
+                            <button class="btn btn-ghost btn-xs text-red-600" @click="deleteSupplier(sup)">Delete</button>
+                        </td>
+                        {% endif %}
+                    </tr>
+                </template>
+            </tbody>
+        </table>
+    </div>
+
+    <dialog id="supplier-modal" class="modal">
+        <div class="modal-box bg-white max-w-lg">
+            <h3 class="font-bold text-lg mb-4" x-text="editingId ? 'Edit Supplier' : 'Register Supplier'"></h3>
+            <form @submit.prevent="saveSupplier()" class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <label class="form-control sm:col-span-2">
+                    <span class="label-text text-sm mb-1">Company Name *</span>
+                    <input type="text" x-model="form.name" required minlength="2" class="input input-bordered input-sm bg-white" />
+                </label>
+                <label class="form-control">
+                    <span class="label-text text-sm mb-1">Contact Person</span>
+                    <input type="text" x-model="form.contact_person" class="input input-bordered input-sm bg-white" />
+                </label>
+                <label class="form-control">
+                    <span class="label-text text-sm mb-1">Lead Time (Days)</span>
+                    <input type="number" x-model.number="form.lead_time_days" min="0" max="365" class="input input-bordered input-sm bg-white" />
+                </label>
+                <label class="form-control">
+                    <span class="label-text text-sm mb-1">Email</span>
+                    <input type="email" x-model="form.email" class="input input-bordered input-sm bg-white" />
+                </label>
+                <label class="form-control">
+                    <span class="label-text text-sm mb-1">Phone</span>
+                    <input type="text" x-model="form.phone" class="input input-bordered input-sm bg-white" />
+                </label>
+                <label class="form-control sm:col-span-2">
+                    <span class="label-text text-sm mb-1">Address</span>
+                    <textarea x-model="form.address" rows="2" class="textarea textarea-bordered bg-white"></textarea>
+                </label>
+                <div class="modal-action sm:col-span-2">
+                    <button type="button" class="btn btn-ghost btn-sm" onclick="document.getElementById('supplier-modal').close()">Cancel</button>
+                    <button type="submit" class="btn btn-primary btn-sm">Save Supplier</button>
+                </div>
+            </form>
+        </div>
+    </dialog>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+function supplierManager() {
+    return {
+        suppliers: [],
+        search: '',
+        loading: false,
+        editingId: null,
+        form: { name: '', contact_person: '', email: '', phone: '', address: '', lead_time_days: 7, is_active: true },
+        async loadSuppliers() {
+            this.loading = true;
+            try {
+                const q = this.search ? `?search=${encodeURIComponent(this.search)}` : '';
+                this.suppliers = await StockSenseAPI.request(`/api/v1/suppliers${q}`);
+            } catch (err) {
+                StockSenseAPI.toast(err.message, 'error');
+            } finally {
+                this.loading = false;
+            }
+        },
+        openModal(sup = null) {
+            this.editingId = sup ? sup.id : null;
+            this.form = sup
+                ? {
+                    name: sup.name,
+                    contact_person: sup.contact_person || '',
+                    email: sup.email || '',
+                    phone: sup.phone || '',
+                    address: sup.address || '',
+                    lead_time_days: sup.lead_time_days,
+                    is_active: sup.is_active,
+                }
+                : { name: '', contact_person: '', email: '', phone: '', address: '', lead_time_days: 7, is_active: true };
+            document.getElementById('supplier-modal').showModal();
+        },
+        async saveSupplier() {
+            try {
+                const payload = { ...this.form, email: this.form.email || null };
+                const url = this.editingId ? `/api/v1/suppliers/${this.editingId}` : '/api/v1/suppliers';
+                const method = this.editingId ? 'PATCH' : 'POST';
+                await StockSenseAPI.request(url, { method, body: JSON.stringify(payload) });
+                document.getElementById('supplier-modal').close();
+                StockSenseAPI.toast('Supplier saved.', 'success');
+                await this.loadSuppliers();
+            } catch (err) {
+                StockSenseAPI.toast(err.message, 'error');
+            }
+        },
+        async deleteSupplier(sup) {
+            const ok = await StockSenseAPI.confirm('Delete Supplier', `Remove supplier "${sup.name}"?`);
+            if (!ok) return;
+            try {
+                await StockSenseAPI.request(`/api/v1/suppliers/${sup.id}`, { method: 'DELETE' });
+                StockSenseAPI.toast('Supplier deleted.', 'success');
+                await this.loadSuppliers();
+            } catch (err) {
+                StockSenseAPI.toast(err.message, 'error');
+            }
+        }
+    };
+}
+</script>
+{% endblock %}
