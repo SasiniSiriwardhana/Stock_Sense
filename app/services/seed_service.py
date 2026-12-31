@@ -47,9 +47,9 @@ def seed_demo_dataset(db: Session, days: int = 60, seed: int = 42) -> Dict[str, 
         categories[name] = cat
 
     supplier_specs = [
-        ("Apex Tech Distribution", "Nimal Perera", "orders@apextech.example", "+94 11 555 0101", 5),
-        ("Metro Office Wholesale", "Kasun Silva", "sales@metrooffice.example", "+94 11 555 0144", 7),
-        ("LankaNet Hardware", "Dilini Fernando", "supply@lankanet.example", "+94 11 555 0198", 10),
+        ("Apex Tech Distribution", "Nimal Perera", "orders@apextech.example.com", "+94 11 555 0101", 5),
+        ("Metro Office Wholesale", "Kasun Silva", "sales@metrooffice.example.com", "+94 11 555 0144", 7),
+        ("LankaNet Hardware", "Dilini Fernando", "supply@lankanet.example.com", "+94 11 555 0198", 10),
     ]
     suppliers: dict[str, Supplier] = {}
     for name, contact, email, phone, lead in supplier_specs:
