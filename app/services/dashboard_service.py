@@ -106,22 +106,27 @@ def get_dashboard_summary(db: Session, days: int = 30) -> DashboardSummary:
         select(Sale.sale_date, Sale.total_amount).where(Sale.sale_date >= start_dt)
     ).all()
 
+    # Map ISO date strings (YYYY-MM-DD) to summed revenue across multiple receipts per day
     daily_revenue: dict[str, Decimal] = defaultdict(lambda: Decimal("0.00"))
     for sale_date, amount in recent_window_sales:
         day_key = sale_date.strftime("%Y-%m-%d")
         daily_revenue[day_key] += Decimal(str(amount))
 
+    # Leave sales_trend empty when zero sales exist so UI renders an honest empty state
     sales_trend: List[TimeSeriesPoint] = []
     if recent_window_sales:
         for offset in range(window_days):
             day = (start_dt + timedelta(days=offset)).strftime("%Y-%m-%d")
+            # Display compact MM-DD axis labels on Chart.js while retaining full-day ordering
             sales_trend.append(TimeSeriesPoint(label=day[5:], value=float(daily_revenue[day])))
 
+    # Sort categories descending by stocked units so top inventory buckets lead the bar chart
     category_distribution = [
         TimeSeriesPoint(label=label, value=float(units))
         for label, units in sorted(category_units.items(), key=lambda pair: pair[1], reverse=True)
     ]
 
+    # Order slices consistently to match emerald/amber/red status palette in Chart.js
     stock_health = [
         StockHealthSlice(status="In Stock", count=in_stock_count),
         StockHealthSlice(status="Low Stock", count=low_stock_count),

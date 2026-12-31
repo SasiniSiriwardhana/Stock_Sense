@@ -44,7 +44,9 @@ def build_report(
 
 
 def _inventory_report(db: Session, category_id=None, product_id=None, **_kwargs) -> ReportResponse:
+    """Summarize active SKU quantities, unit pricing, and cost-based inventory valuation."""
     stmt = select(Product).where(Product.is_active.is_(True)).order_by(Product.name.asc())
+    # Apply optional category and product filters directly inside SQL before iteration
     if category_id:
         stmt = stmt.where(Product.category_id == category_id)
     if product_id:
@@ -52,6 +54,7 @@ def _inventory_report(db: Session, category_id=None, product_id=None, **_kwargs)
 
     rows = []
     for p in db.execute(stmt).scalars().all():
+        # Value inventory at purchase cost rather than selling price per accounting convention
         value = (Decimal(p.purchase_price) * p.quantity_on_hand).quantize(Decimal("0.01"))
         rows.append(
             {
@@ -80,6 +83,7 @@ def _inventory_report(db: Session, category_id=None, product_id=None, **_kwargs)
 
 
 def _sales_report(db: Session, date_from=None, date_to=None, **_kwargs) -> ReportResponse:
+    """List completed sales orders within an optional date window, flagging demo records."""
     stmt = select(Sale).order_by(Sale.sale_date.desc())
     if date_from:
         stmt = stmt.where(Sale.sale_date >= date_from)
@@ -109,6 +113,8 @@ def _sales_report(db: Session, date_from=None, date_to=None, **_kwargs) -> Repor
 
 
 def _stock_movement_report(db: Session, date_from=None, date_to=None, product_id=None, **_kwargs) -> ReportResponse:
+    """Export recent immutable stock-in, stock-out, and reconciliation ledger entries."""
+    # Cap export rows at 500 to keep synchronous HTTP responses responsive
     stmt = select(StockTransaction).order_by(StockTransaction.created_at.desc()).limit(500)
     if date_from:
         stmt = stmt.where(StockTransaction.created_at >= date_from)
@@ -141,6 +147,7 @@ def _stock_movement_report(db: Session, date_from=None, date_to=None, product_id
 
 
 def _supplier_report(db: Session, **_kwargs) -> ReportResponse:
+    """Aggregate linked SKU counts, total stocked units, and inventory cost per vendor."""
     suppliers = db.execute(select(Supplier).order_by(Supplier.name.asc())).scalars().all()
     rows = []
     for sup in suppliers:
@@ -174,6 +181,7 @@ def _supplier_report(db: Session, **_kwargs) -> ReportResponse:
 
 
 def _product_performance_report(db: Session, category_id=None, product_id=None, **_kwargs) -> ReportResponse:
+    """Rank active products by gross sales revenue using an outer join so zero-sale SKUs appear."""
     stmt = (
         select(
             Product.sku,
@@ -184,6 +192,7 @@ def _product_performance_report(db: Session, category_id=None, product_id=None, 
         )
         .outerjoin(SaleItem, SaleItem.product_id == Product.id)
         .where(Product.is_active.is_(True))
+        # Group by primary key so PostgreSQL satisfies strict GROUP BY validation rules
         .group_by(Product.id)
         .order_by(func.coalesce(func.sum(SaleItem.line_total), 0).desc())
     )
@@ -212,6 +221,7 @@ def _product_performance_report(db: Session, category_id=None, product_id=None, 
 
 
 def _forecasting_report(db: Session, product_id=None, **_kwargs) -> ReportResponse:
+    """Export recent ML demand forecasts alongside MAE/RMSE evaluation error metrics."""
     stmt = select(Forecast).order_by(Forecast.generated_at.desc()).limit(200)
     if product_id:
         stmt = stmt.where(Forecast.product_id == product_id)
