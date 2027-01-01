@@ -1,0 +1,100 @@
+{% extends "base.html" %}
+{% block title %}Warehouses{% endblock %}
+{% block page_heading %}Multi-Warehouse Locations{% endblock %}
+{% block page_subheading %}Manage storage sites, allocations, and inter-warehouse stock transfers{% endblock %}
+
+{% block content %}
+<div x-data="warehousesPage()" x-init="loadAll()" class="space-y-6">
+    {% if user.role.value == 'admin' %}
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <div class="bg-white rounded-xl border border-slate-200 shadow-sm p-5">
+            <h2 class="text-sm font-semibold text-slate-900 mb-3">Register Warehouse</h2>
+            <form @submit.prevent="createWarehouse()" class="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
+                <input type="text" x-model="newWh.name" required placeholder="Main Depot" class="input input-bordered input-sm bg-white" />
+                <input type="text" x-model="newWh.code" required placeholder="WH-MAIN" class="input input-bordered input-sm bg-white uppercase font-mono" />
+                <button type="submit" class="btn btn-primary btn-sm">Add Site</button>
+            </form>
+        </div>
+
+        <div class="bg-white rounded-xl border border-slate-200 shadow-sm p-5">
+            <h2 class="text-sm font-semibold text-slate-900 mb-3">Transfer Stock</h2>
+            <form @submit.prevent="transfer()" class="grid grid-cols-2 sm:grid-cols-5 gap-2 items-end">
+                <select x-model.number="tx.from_warehouse_id" required class="select select-bordered select-sm bg-white">
+                    <option value="">From</option>
+                    <template x-for="w in warehouses" :key="w.id"><option :value="w.id" x-text="w.code"></option></template>
+                </select>
+                <select x-model.number="tx.to_warehouse_id" required class="select select-bordered select-sm bg-white">
+                    <option value="">To</option>
+                    <template x-for="w in warehouses" :key="w.id"><option :value="w.id" x-text="w.code"></option></template>
+                </select>
+                <select x-model.number="tx.product_id" required class="select select-bordered select-sm bg-white">
+                    <option value="">SKU</option>
+                    {% for p in products %}<option value="{{ p.id }}">{{ p.sku }}</option>{% endfor %}
+                </select>
+                <input type="number" x-model.number="tx.quantity" min="1" required class="input input-bordered input-sm bg-white" />
+                <button type="submit" class="btn btn-outline btn-sm">Move</button>
+            </form>
+        </div>
+    </div>
+    {% endif %}
+
+    <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-x-auto">
+        <table class="table table-zebra w-full text-sm">
+            <thead class="bg-slate-50 text-slate-600">
+                <tr><th>Code</th><th>Warehouse</th><th>Location</th><th class="text-right">Total Units</th></tr>
+            </thead>
+            <tbody>
+                <template x-if="warehouses.length === 0">
+                    <tr><td colspan="4" class="text-center py-8 text-slate-500">No warehouses registered yet.</td></tr>
+                </template>
+                <template x-for="w in warehouses" :key="w.id">
+                    <tr>
+                        <td class="font-mono text-xs font-medium" x-text="w.code"></td>
+                        <td class="font-medium" x-text="w.name"></td>
+                        <td x-text="w.location || '—'"></td>
+                        <td class="text-right tabular-nums font-semibold" x-text="w.total_units"></td>
+                    </tr>
+                </template>
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+function warehousesPage() {
+    return {
+        warehouses: [],
+        newWh: { name: '', code: '' },
+        tx: { from_warehouse_id: '', to_warehouse_id: '', product_id: '', quantity: 1 },
+        async loadAll() {
+            try {
+                this.warehouses = await StockSenseAPI.request('/api/v1/warehouses');
+            } catch (err) {
+                StockSenseAPI.toast(err.message, 'error');
+            }
+        },
+        async createWarehouse() {
+            try {
+                await StockSenseAPI.request('/api/v1/warehouses', { method: 'POST', body: JSON.stringify(this.newWh) });
+                this.newWh = { name: '', code: '' };
+                StockSenseAPI.toast('Warehouse created.', 'success');
+                await this.loadAll();
+            } catch (err) {
+                StockSenseAPI.toast(err.message, 'error');
+            }
+        },
+        async transfer() {
+            try {
+                await StockSenseAPI.request('/api/v1/warehouses/transfer', { method: 'POST', body: JSON.stringify(this.tx) });
+                StockSenseAPI.toast('Stock transferred successfully.', 'success');
+                await this.loadAll();
+            } catch (err) {
+                StockSenseAPI.toast(err.message, 'error');
+            }
+        }
+    };
+}
+</script>
+{% endblock %}

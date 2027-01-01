@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% block title %}Audit Logs{% endblock %}
+{% block page_heading %}Activity &amp; Audit Logs{% endblock %}
+{% block page_subheading %}Immutable trace of administrative actions, imports, orders, returns, and transfers{% endblock %}
+
+{% block content %}
+<div x-data="auditLogsPage()" x-init="loadLogs()" class="space-y-5">
+    <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-x-auto">
+        <table class="table table-zebra w-full text-sm">
+            <thead class="bg-slate-50 text-slate-600">
+                <tr><th>Timestamp</th><th>User</th><th>Action</th><th>Entity</th><th>Details</th></tr>
+            </thead>
+            <tbody>
+                <template x-if="!loading && logs.length === 0">
+                    <tr><td colspan="5" class="text-center py-10 text-slate-500">No audit events recorded yet.</td></tr>
+                </template>
+                <template x-for="log in logs" :key="log.id">
+                    <tr>
+                        <td class="text-xs text-slate-500 whitespace-nowrap" x-text="StockSenseAPI.formatDate(log.created_at)"></td>
+                        <td class="font-medium" x-text="log.user_name || 'System'"></td>
+                        <td><span class="badge badge-xs badge-ghost font-mono" x-text="log.action"></span></td>
+                        <td class="text-xs" x-text="`${log.entity_type}${log.entity_id ? ' #' + log.entity_id : ''}`"></td>
+                        <td class="text-xs text-slate-600" x-text="log.details || '—'"></td>
+                    </tr>
+                </template>
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+function auditLogsPage() {
+    return {
+        logs: [],
+        loading: false,
+        async loadLogs() {
+            this.loading = true;
+            try {
+                this.logs = await StockSenseAPI.request('/api/v1/audit-logs');
+            } catch (err) {
+                StockSenseAPI.toast(err.message, 'error');
+            } finally {
+                this.loading = false;
+            }
+        }
+    };
+}
+</script>
+{% endblock %}
