@@ -8,17 +8,22 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.api import (
+    audit_logs,
     auth,
     categories,
+    customers,
     dashboard,
     forecasts,
     inventory,
     notifications,
     products,
+    purchase_orders,
     reports,
+    sale_returns,
     sales,
     suppliers,
     users,
+    warehouses,
 )
 from app.config import get_settings
 from app.core.exceptions import StockSenseError
@@ -69,13 +74,18 @@ def create_app() -> FastAPI:
         users.router,
         categories.router,
         suppliers.router,
+        customers.router,
         products.router,
         inventory.router,
+        purchase_orders.router,
         sales.router,
+        sale_returns.router,
+        warehouses.router,
         dashboard.router,
         forecasts.router,
         notifications.router,
         reports.router,
+        audit_logs.router,
     ):
         application.include_router(module_router, prefix=api_prefix)
 

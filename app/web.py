@@ -234,6 +234,89 @@ def suppliers_page(request: Request, user: Optional[User] = Depends(optional_cur
     )
 
 
+@router.get("/suppliers/{supplier_id}", response_class=HTMLResponse)
+def supplier_detail_page(
+    supplier_id: int,
+    request: Request,
+    user: Optional[User] = Depends(optional_current_user),
+    db: Session = Depends(get_db),
+):
+    """Render supplier contact details, lead time, and linked SKU inventory."""
+    if not user:
+        return _redirect_login()
+    try:
+        supplier = supplier_service.get_supplier(db, supplier_id)
+    except Exception:
+        raise HTTPException(status_code=404, detail="Supplier not found.")
+    products = product_service.list_products(db, supplier_id=supplier_id)
+    return templates.TemplateResponse(
+        request,
+        "suppliers/detail.html",
+        {"user": user, "active_page": "suppliers", "supplier": supplier, "products": products},
+    )
+
+
+@router.get("/purchase-orders", response_class=HTMLResponse)
+def purchase_orders_page(
+    request: Request,
+    user: Optional[User] = Depends(optional_current_user),
+    db: Session = Depends(get_db),
+):
+    """Render supplier purchase order management workbench (Admin only)."""
+    guard = _require_admin_page(user)
+    if guard:
+        return guard
+    suppliers = supplier_service.list_suppliers(db, active_only=True)
+    products = product_service.list_products(db)
+    return templates.TemplateResponse(
+        request,
+        "purchase_orders/index.html",
+        {"user": user, "active_page": "purchase_orders", "suppliers": suppliers, "products": products},
+    )
+
+
+@router.get("/customers", response_class=HTMLResponse)
+def customers_page(request: Request, user: Optional[User] = Depends(optional_current_user)):
+    """Render the customer directory management view."""
+    if not user:
+        return _redirect_login()
+    return templates.TemplateResponse(
+        request,
+        "customers/index.html",
+        {"user": user, "active_page": "customers"},
+    )
+
+
+@router.get("/warehouses", response_class=HTMLResponse)
+def warehouses_page(
+    request: Request,
+    user: Optional[User] = Depends(optional_current_user),
+    db: Session = Depends(get_db),
+):
+    """Render multi-warehouse stock allocations and inter-warehouse transfers."""
+    if not user:
+        return _redirect_login()
+    products = product_service.list_products(db)
+    return templates.TemplateResponse(
+        request,
+        "warehouses/index.html",
+        {"user": user, "active_page": "warehouses", "products": products},
+    )
+
+
+@router.get("/audit-logs", response_class=HTMLResponse)
+def audit_logs_page(request: Request, user: Optional[User] = Depends(optional_current_user)):
+    """Render administrator security and operational audit trail view."""
+    guard = _require_admin_page(user)
+    if guard:
+        return guard
+    return templates.TemplateResponse(
+        request,
+        "audit_logs/index.html",
+        {"user": user, "active_page": "audit_logs"},
+    )
+
+
 @router.get("/inventory", response_class=HTMLResponse)
 def inventory_page(
     request: Request,
