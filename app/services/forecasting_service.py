@@ -19,7 +19,7 @@ from typing import List, Optional, Tuple
 
 import numpy as np
 import pandas as pd
-from sklearn.ensemble import RandomForestRegressor
+from sklearn.ensemble import GradientBoostingRegressor, RandomForestRegressor
 from sklearn.metrics import mean_absolute_error, mean_squared_error
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -320,3 +320,76 @@ def list_latest_forecasts(db: Session, limit: int = 100) -> List[ForecastRead]:
     stmt = select(Forecast).order_by(Forecast.generated_at.desc(), Forecast.id.desc()).limit(limit)
     rows = db.execute(stmt).scalars().all()
     return [_to_forecast_read(row) for row in rows]
+
+
+def compare_models_for_product(
+    db: Session,
+    product_id: int,
+    include_demo_data: bool = True,
+) -> dict:
+    """Benchmark RandomForest, GradientBoosting, and Moving Average baseline on holdout data."""
+    product = db.get(Product, product_id)
+    if not product:
+        raise NotFoundError("Product not found.")
+
+    settings = get_settings()
+    daily_df = _load_daily_demand_series(db, product_id, include_demo_data=include_demo_data)
+    if len(daily_df) < settings.forecast_min_history_points:
+        return {
+            "product_id": product.id,
+            "product_sku": product.sku,
+            "status": "insufficient_data",
+            "models": [],
+            "best_model": None,
+        }
+
+    feature_df = _engineer_time_features(daily_df)
+    split_idx = max(1, min(len(feature_df) - 1, int(len(feature_df) * 0.8)))
+    train_df = feature_df.iloc[:split_idx]
+    test_df = feature_df.iloc[split_idx:]
+    y_test = test_df["demand"]
+
+    candidates = []
+    # 1. Moving average baseline (uses strictly backward rolling_7 feature)
+    ma_preds = np.clip(test_df["rolling_7"].values, 0.0, None)
+    candidates.append(
+        {
+            "model": "MovingAverage7d",
+            "mae": round(float(mean_absolute_error(y_test, ma_preds)), 3),
+            "rmse": round(float(math.sqrt(mean_squared_error(y_test, ma_preds))), 3),
+        }
+    )
+
+    # 2. Random Forest Regressor
+    rf = RandomForestRegressor(n_estimators=120, max_depth=8, min_samples_leaf=2, random_state=42)
+    rf.fit(train_df[FEATURE_COLUMNS], train_df["demand"])
+    rf_preds = np.clip(rf.predict(test_df[FEATURE_COLUMNS]), 0.0, None)
+    candidates.append(
+        {
+            "model": "RandomForestRegressor",
+            "mae": round(float(mean_absolute_error(y_test, rf_preds)), 3),
+            "rmse": round(float(math.sqrt(mean_squared_error(y_test, rf_preds))), 3),
+        }
+    )
+
+    # 3. Gradient Boosting Regressor
+    gb = GradientBoostingRegressor(n_estimators=100, max_depth=3, learning_rate=0.08, random_state=42)
+    gb.fit(train_df[FEATURE_COLUMNS], train_df["demand"])
+    gb_preds = np.clip(gb.predict(test_df[FEATURE_COLUMNS]), 0.0, None)
+    candidates.append(
+        {
+            "model": "GradientBoostingRegressor",
+            "mae": round(float(mean_absolute_error(y_test, gb_preds)), 3),
+            "rmse": round(float(math.sqrt(mean_squared_error(y_test, gb_preds))), 3),
+        }
+    )
+
+    candidates.sort(key=lambda item: (item["mae"], item["rmse"]))
+    return {
+        "product_id": product.id,
+        "product_sku": product.sku,
+        "status": "completed",
+        "history_days_used": len(daily_df),
+        "best_model": candidates[0]["model"],
+        "models": candidates,
+    }
