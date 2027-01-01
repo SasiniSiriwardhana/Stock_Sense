@@ -51,3 +51,21 @@ def seed_demo_data(
     """Populate clearly labeled demo data to test forecasting when history is empty."""
     result = seed_service.seed_demo_dataset(db)
     return {"message": "Demo dataset processed.", "created": result}
+
+
+@router.get("/compare/{product_id}")
+def compare_forecast_models(
+    product_id: int,
+    include_demo_data: bool = Query(default=True),
+    _admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> dict:
+    """Compare Random Forest, Gradient Boosting, and Moving Average error metrics."""
+    try:
+        return forecasting_service.compare_models_for_product(
+            db=db,
+            product_id=product_id,
+            include_demo_data=include_demo_data,
+        )
+    except StockSenseError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.message)

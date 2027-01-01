@@ -24,6 +24,7 @@ from app.schemas.inventory import (
     StockMovementRequest,
     StockTransactionRead,
 )
+from app.services import notification_service
 
 
 def _lock_product(db: Session, product_id: int) -> Product:
@@ -83,8 +84,10 @@ def apply_stock_change(
     previous_qty = product.quantity_on_hand
 
     if transaction_type == TransactionType.STOCK_IN:
+        # Replenishments monotonically increase available on-hand count
         new_qty = previous_qty + quantity
     elif transaction_type == TransactionType.STOCK_OUT:
+        # Enforce non-negative stock invariant before mutating product state
         if previous_qty < quantity:
             raise InsufficientStockError(
                 f"Insufficient stock for '{product.name}' ({product.sku}): "
@@ -95,6 +98,7 @@ def apply_stock_change(
         raise ValidationError("Use adjust_stock() for physical stock reconciliations.")
 
     product.quantity_on_hand = new_qty
+    # Store before/after snapshots on the ledger row for complete audit traceability
     tx_kwargs = {
         "product_id": product.id,
         "transaction_type": transaction_type,
@@ -107,15 +111,21 @@ def apply_stock_change(
         "created_by_user_id": actor.id if actor else None,
     }
     if created_at is not None:
+        # Preserve original historical timestamps when importing or seeding demo sales
         tx_kwargs["created_at"] = created_at
 
     tx = StockTransaction(**tx_kwargs)
     db.add(tx)
 
+    # Evaluate deduplicated low/out-of-stock alerts inside the same transaction
+    if not is_demo_data:
+        notification_service.evaluate_product_stock_alert(db, product, commit=False)
+
     if commit:
         db.commit()
         db.refresh(tx)
     else:
+        # Flush writes SQL inside the caller's outer transaction so rollback stays atomic
         db.flush()
 
     return tx
@@ -174,6 +184,7 @@ def adjust_stock(db: Session, payload: StockAdjustmentRequest, actor: Optional[U
         created_by_user_id=actor.id if actor else None,
     )
     db.add(tx)
+    notification_service.evaluate_product_stock_alert(db, product, commit=False)
     db.commit()
     db.refresh(tx)
     return _to_transaction_read(tx)

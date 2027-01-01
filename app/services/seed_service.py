@@ -47,9 +47,9 @@ def seed_demo_dataset(db: Session, days: int = 60, seed: int = 42) -> Dict[str, 
         categories[name] = cat
 
     supplier_specs = [
-        ("Apex Tech Distribution", "Nimal Perera", "orders@apextech.example", "+94 11 555 0101", 5),
-        ("Metro Office Wholesale", "Kasun Silva", "sales@metrooffice.example", "+94 11 555 0144", 7),
-        ("LankaNet Hardware", "Dilini Fernando", "supply@lankanet.example", "+94 11 555 0198", 10),
+        ("Apex Tech Distribution", "Nimal Perera", "orders@apextech.example.com", "+94 11 555 0101", 5),
+        ("Metro Office Wholesale", "Kasun Silva", "sales@metrooffice.example.com", "+94 11 555 0144", 7),
+        ("LankaNet Hardware", "Dilini Fernando", "supply@lankanet.example.com", "+94 11 555 0198", 10),
     ]
     suppliers: dict[str, Supplier] = {}
     for name, contact, email, phone, lead in supplier_specs:
@@ -112,16 +112,20 @@ def seed_demo_dataset(db: Session, days: int = 60, seed: int = 42) -> Dict[str, 
     now = datetime.now(timezone.utc)
     sales_created = 0
     for offset in range(days, 0, -1):
+        # Anchor seeded orders at 14:00 UTC so daily time-series grouping stays deterministic
         sale_dt = (now - timedelta(days=offset)).replace(hour=14, minute=0, second=0, microsecond=0)
+        # Model typical SME dip on weekends versus slightly stronger weekday demand
         weekend_factor = 0.7 if sale_dt.weekday() >= 5 else 1.15
         line_items = []
 
         for product, base_daily in created_products:
+            # Sample rounded Gaussian demand clamped to non-negative available stock
             demand = int(round(max(0, rng.gauss(base_daily * weekend_factor, 0.9))))
             if demand > 0 and product.quantity_on_hand >= demand:
                 line_items.append(SaleItemCreate(product_id=product.id, quantity=demand))
 
         if line_items:
+            # Reuse the real sales service so inventory deductions stay ledger-consistent
             sales_service.create_sale(
                 db=db,
                 payload=SaleCreate(

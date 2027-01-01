@@ -1,0 +1,98 @@
+/*
+ * Custom StockSense design-system refinements layered over Tailwind CSS and DaisyUI.
+ * Keeps visual styling restrained, crisp, and consistent across desktop, tablet, and mobile.
+ */
+
+/* Prevent Alpine.js elements from flashing briefly before hydration completes */
+[x-cloak] {
+    display: none !important;
+}
+
+/* Sidebar navigation link styling for the dark slate left rail */
+.nav-link {
+    display: flex;
+    align-items: center;
+    gap: 0.625rem;
+    padding: 0.5rem 0.75rem;
+    border-radius: 0.5rem;
+    color: #cbd5e1;
+    font-weight: 500;
+    transition: background-color 150ms ease, color 150ms ease;
+}
+
+.nav-link:hover {
+    background-color: rgba(255, 255, 255, 0.08);
+    color: #ffffff;
+}
+
+/* Highlight the active route with StockSense primary brand blue */
+.nav-link-active {
+    background-color: #2563eb;
+    color: #ffffff !important;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.15);
+}
+
+/* Reusable KPI metric card container used across dashboard and product detail views */
+.kpi-card {
+    background-color: #ffffff;
+    border: 1px solid #e2e8f0;
+    border-radius: 0.75rem;
+    padding: 1.25rem;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+}
+
+.kpi-label {
+    font-size: 0.75rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: #64748b;
+}
+
+.kpi-value {
+    font-size: 1.625rem;
+    font-weight: 700;
+    color: #0f172a;
+    line-height: 1.2;
+    font-variant-numeric: tabular-nums;
+}
+
+.kpi-meta {
+    font-size: 0.75rem;
+    color: #64748b;
+    margin-top: 0.25rem;
+}
+
+/* Enforce tabular numerals inside financial and inventory tables for aligned columns */
+.table td,
+.table th {
+    vertical-align: middle;
+}
+
+/* Subtle custom scrollbar for dark sidebar overflow on smaller laptop heights */
+.drawer-side nav::-webkit-scrollbar {
+    width: 6px;
+}
+
+.drawer-side nav::-webkit-scrollbar-thumb {
+    background-color: rgba(148, 163, 184, 0.3);
+    border-radius: 3px;
+}
+
+/* Print stylesheet hides navigation chrome when printing sales receipts */
+@media print {
+    header,
+    footer,
+    .drawer-side,
+    .btn,
+    .toast {
+        display: none !important;
+    }
+
+    main {
+        padding: 0 !important;
+    }
+}

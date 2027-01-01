@@ -19,7 +19,7 @@ from typing import List, Optional, Tuple
 
 import numpy as np
 import pandas as pd
-from sklearn.ensemble import RandomForestRegressor
+from sklearn.ensemble import GradientBoostingRegressor, RandomForestRegressor
 from sklearn.metrics import mean_absolute_error, mean_squared_error
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -30,6 +30,7 @@ from app.models.forecast import Forecast
 from app.models.product import Product
 from app.models.sale import Sale, SaleItem
 from app.schemas.forecast import ForecastBatchResponse, ForecastRead
+from app.services import notification_service
 
 FEATURE_COLUMNS = [
     "day_of_week",
@@ -108,14 +109,19 @@ def _load_daily_demand_series(
 def _engineer_time_features(df: pd.DataFrame) -> pd.DataFrame:
     """Compute strictly backward-looking calendar, lag, and rolling features."""
     feat = df.copy()
+    # Calendar features capture weekly shopping cycles and monthly/seasonal shifts
     feat["day_of_week"] = feat["date"].dt.dayofweek
     feat["day_of_month"] = feat["date"].dt.day
     feat["month"] = feat["date"].dt.month
+    # Monotonic index lets tree splits approximate long-term upward or downward drift
     feat["trend_index"] = np.arange(len(feat), dtype=float)
 
+    # Shifting demand by 1 day guarantees the target day's sales never enter its own features
     shifted = feat["demand"].shift(1)
     feat["lag_1"] = shifted
+    # Same-weekday lag one week prior captures recurring weekday/weekend patterns
     feat["lag_7"] = feat["demand"].shift(7)
+    # Short-term and bi-weekly moving averages smooth out noisy single-day spikes
     feat["rolling_7"] = shifted.rolling(window=7, min_periods=1).mean()
     feat["rolling_14"] = shifted.rolling(window=14, min_periods=1).mean()
 
@@ -131,6 +137,7 @@ def _train_and_forecast(
     feature_df = _engineer_time_features(daily_df)
 
     # Reserve the final 20% chronologically as a leak-free evaluation holdout
+    # Random shuffling is intentionally avoided because future sales cannot inform past tests
     split_index = max(1, int(len(feature_df) * 0.8))
     if split_index >= len(feature_df):
         split_index = len(feature_df) - 1
@@ -138,6 +145,7 @@ def _train_and_forecast(
     train_df = feature_df.iloc[:split_index]
     test_df = feature_df.iloc[split_index:]
 
+    # Constrain tree depth and leaf size to reduce overfitting on typical SME sales volumes
     eval_model = RandomForestRegressor(
         n_estimators=120,
         max_depth=8,
@@ -145,8 +153,10 @@ def _train_and_forecast(
         random_state=42,
     )
     eval_model.fit(train_df[FEATURE_COLUMNS], train_df["demand"])
+    # Clip negative predictions to zero because physical unit demand cannot be negative
     test_preds = np.clip(eval_model.predict(test_df[FEATURE_COLUMNS]), 0.0, None)
 
+    # MAE measures average unit error; RMSE penalizes larger miss-forecasts more strongly
     mae = float(mean_absolute_error(test_df["demand"], test_preds))
     rmse = float(math.sqrt(mean_squared_error(test_df["demand"], test_preds)))
 
@@ -159,12 +169,14 @@ def _train_and_forecast(
     )
     final_model.fit(feature_df[FEATURE_COLUMNS], feature_df["demand"])
 
+    # Maintain a rolling list of actual + predicted values for recursive multi-step forecasting
     history = list(daily_df["demand"].astype(float).values)
     last_date = daily_df["date"].max()
     base_trend = float(len(daily_df))
     total_predicted = 0.0
 
     for step in range(1, horizon_days + 1):
+        # Compute each future day's lag and rolling statistics strictly from prior values
         future_date = last_date + timedelta(days=step)
         lag_1 = history[-1]
         lag_7 = history[-7] if len(history) >= 7 else float(np.mean(history))
@@ -185,6 +197,7 @@ def _train_and_forecast(
                 }
             ]
         )
+        # Feed today's prediction back into history so the next step rolls smoothly forward
         day_pred = float(max(0.0, final_model.predict(row[FEATURE_COLUMNS])[0]))
         history.append(day_pred)
         total_predicted += day_pred
@@ -250,6 +263,14 @@ def generate_forecast_for_product(
         )
 
     db.add(forecast)
+    if forecast.status == "completed" and forecast.recommended_reorder_qty > 0:
+        notification_service.emit_reorder_recommendation(
+            db=db,
+            product=product,
+            reorder_qty=forecast.recommended_reorder_qty,
+            horizon_days=horizon,
+            commit=False,
+        )
     db.commit()
     db.refresh(forecast)
     return forecast
@@ -299,3 +320,76 @@ def list_latest_forecasts(db: Session, limit: int = 100) -> List[ForecastRead]:
     stmt = select(Forecast).order_by(Forecast.generated_at.desc(), Forecast.id.desc()).limit(limit)
     rows = db.execute(stmt).scalars().all()
     return [_to_forecast_read(row) for row in rows]
+
+
+def compare_models_for_product(
+    db: Session,
+    product_id: int,
+    include_demo_data: bool = True,
+) -> dict:
+    """Benchmark RandomForest, GradientBoosting, and Moving Average baseline on holdout data."""
+    product = db.get(Product, product_id)
+    if not product:
+        raise NotFoundError("Product not found.")
+
+    settings = get_settings()
+    daily_df = _load_daily_demand_series(db, product_id, include_demo_data=include_demo_data)
+    if len(daily_df) < settings.forecast_min_history_points:
+        return {
+            "product_id": product.id,
+            "product_sku": product.sku,
+            "status": "insufficient_data",
+            "models": [],
+            "best_model": None,
+        }
+
+    feature_df = _engineer_time_features(daily_df)
+    split_idx = max(1, min(len(feature_df) - 1, int(len(feature_df) * 0.8)))
+    train_df = feature_df.iloc[:split_idx]
+    test_df = feature_df.iloc[split_idx:]
+    y_test = test_df["demand"]
+
+    candidates = []
+    # 1. Moving average baseline (uses strictly backward rolling_7 feature)
+    ma_preds = np.clip(test_df["rolling_7"].values, 0.0, None)
+    candidates.append(
+        {
+            "model": "MovingAverage7d",
+            "mae": round(float(mean_absolute_error(y_test, ma_preds)), 3),
+            "rmse": round(float(math.sqrt(mean_squared_error(y_test, ma_preds))), 3),
+        }
+    )
+
+    # 2. Random Forest Regressor
+    rf = RandomForestRegressor(n_estimators=120, max_depth=8, min_samples_leaf=2, random_state=42)
+    rf.fit(train_df[FEATURE_COLUMNS], train_df["demand"])
+    rf_preds = np.clip(rf.predict(test_df[FEATURE_COLUMNS]), 0.0, None)
+    candidates.append(
+        {
+            "model": "RandomForestRegressor",
+            "mae": round(float(mean_absolute_error(y_test, rf_preds)), 3),
+            "rmse": round(float(math.sqrt(mean_squared_error(y_test, rf_preds))), 3),
+        }
+    )
+
+    # 3. Gradient Boosting Regressor
+    gb = GradientBoostingRegressor(n_estimators=100, max_depth=3, learning_rate=0.08, random_state=42)
+    gb.fit(train_df[FEATURE_COLUMNS], train_df["demand"])
+    gb_preds = np.clip(gb.predict(test_df[FEATURE_COLUMNS]), 0.0, None)
+    candidates.append(
+        {
+            "model": "GradientBoostingRegressor",
+            "mae": round(float(mean_absolute_error(y_test, gb_preds)), 3),
+            "rmse": round(float(math.sqrt(mean_squared_error(y_test, gb_preds))), 3),
+        }
+    )
+
+    candidates.sort(key=lambda item: (item["mae"], item["rmse"]))
+    return {
+        "product_id": product.id,
+        "product_sku": product.sku,
+        "status": "completed",
+        "history_days_used": len(daily_df),
+        "best_model": candidates[0]["model"],
+        "models": candidates,
+    }

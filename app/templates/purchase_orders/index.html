@@ -1,0 +1,117 @@
+{% extends "base.html" %}
+{% block title %}Purchase Orders{% endblock %}
+{% block page_heading %}Purchase Orders{% endblock %}
+{% block page_subheading %}Create supplier restock orders and receive shipments directly into the inventory ledger{% endblock %}
+
+{% block content %}
+<div x-data="purchaseOrdersPage()" x-init="loadOrders()" class="space-y-6">
+    <div class="bg-white rounded-xl border border-slate-200 shadow-sm p-5">
+        <h2 class="text-sm font-semibold text-slate-900 mb-3">Create Draft Purchase Order</h2>
+        <form @submit.prevent="createOrder()" class="grid grid-cols-1 md:grid-cols-4 gap-3 items-end">
+            <label class="form-control">
+                <span class="label-text text-xs mb-1">Supplier *</span>
+                <select x-model.number="form.supplier_id" required class="select select-bordered select-sm bg-white">
+                    <option value="">Select supplier</option>
+                    {% for s in suppliers %}
+                    <option value="{{ s.id }}">{{ s.name }}</option>
+                    {% endfor %}
+                </select>
+            </label>
+            <label class="form-control">
+                <span class="label-text text-xs mb-1">Product *</span>
+                <select x-model.number="form.product_id" required class="select select-bordered select-sm bg-white">
+                    <option value="">Select product</option>
+                    {% for p in products %}
+                    <option value="{{ p.id }}">{{ p.sku }} — {{ p.name }}</option>
+                    {% endfor %}
+                </select>
+            </label>
+            <label class="form-control">
+                <span class="label-text text-xs mb-1">Quantity *</span>
+                <input type="number" x-model.number="form.quantity" min="1" required class="input input-bordered input-sm bg-white" />
+            </label>
+            <button type="submit" class="btn btn-primary btn-sm">Create PO</button>
+        </form>
+    </div>
+
+    <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-x-auto">
+        <table class="table table-zebra w-full text-sm">
+            <thead class="bg-slate-50 text-slate-600">
+                <tr>
+                    <th>PO #</th>
+                    <th>Supplier</th>
+                    <th>Items</th>
+                    <th class="text-right">Total</th>
+                    <th>Status</th>
+                    <th class="text-right">Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                <template x-if="!loading && orders.length === 0">
+                    <tr><td colspan="6" class="text-center py-10 text-slate-500">No purchase orders created yet.</td></tr>
+                </template>
+                <template x-for="po in orders" :key="po.id">
+                    <tr>
+                        <td class="font-mono text-xs font-medium" x-text="po.po_number"></td>
+                        <td x-text="po.supplier_name"></td>
+                        <td class="text-xs text-slate-600" x-text="po.items.map(i => `${i.quantity_ordered}× ${i.product_sku}`).join(', ')"></td>
+                        <td class="text-right tabular-nums font-medium" x-text="StockSenseAPI.formatCurrency(po.total_amount)"></td>
+                        <td><span class="badge badge-xs uppercase" x-text="po.status"></span></td>
+                        <td class="text-right space-x-1">
+                            <button x-show="po.status === 'draft'" class="btn btn-outline btn-xs" @click="transition(po.id, 'ordered')">Mark Ordered</button>
+                            <button x-show="po.status === 'ordered'" class="btn btn-success btn-xs text-white" @click="transition(po.id, 'received')">Receive Stock</button>
+                            <button x-show="po.status === 'draft' || po.status === 'ordered'" class="btn btn-ghost btn-xs text-red-600" @click="transition(po.id, 'cancelled')">Cancel</button>
+                        </td>
+                    </tr>
+                </template>
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+function purchaseOrdersPage() {
+    return {
+        orders: [],
+        loading: false,
+        form: { supplier_id: '', product_id: '', quantity: 10 },
+        async loadOrders() {
+            this.loading = true;
+            try {
+                this.orders = await StockSenseAPI.request('/api/v1/purchase-orders');
+            } catch (err) {
+                StockSenseAPI.toast(err.message, 'error');
+            } finally {
+                this.loading = false;
+            }
+        },
+        async createOrder() {
+            try {
+                await StockSenseAPI.request('/api/v1/purchase-orders', {
+                    method: 'POST',
+                    body: JSON.stringify({
+                        supplier_id: Number(this.form.supplier_id),
+                        items: [{ product_id: Number(this.form.product_id), quantity_ordered: Number(this.form.quantity) }],
+                    }),
+                });
+                StockSenseAPI.toast('Draft purchase order created.', 'success');
+                await this.loadOrders();
+            } catch (err) {
+                StockSenseAPI.toast(err.message, 'error');
+            }
+        },
+        async transition(id, nextStatus) {
+            try {
+                await StockSenseAPI.request(`/api/v1/purchase-orders/${id}/status/${nextStatus}`, { method: 'POST' });
+                StockSenseAPI.toast(`Purchase order marked ${nextStatus}.`, 'success');
+                await this.loadOrders();
+            } catch (err) {
+                StockSenseAPI.toast(err.message, 'error');
+            }
+        }
+    };
+}
+</script>
+{% endblock %}

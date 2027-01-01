@@ -2,7 +2,7 @@
 
 from typing import List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
 from sqlalchemy.orm import Session
 
 from app.core.dependencies import require_admin, require_staff_or_admin
@@ -10,7 +10,7 @@ from app.core.exceptions import StockSenseError
 from app.database import get_db
 from app.models.user import User
 from app.schemas.product import ProductCreate, ProductRead, ProductUpdate
-from app.services import product_service
+from app.services import product_import_service, product_service
 
 router = APIRouter(prefix="/products", tags=["Products"])
 
@@ -38,6 +38,22 @@ def list_products(
         sort_dir=sort_dir,
         include_inactive=include_inactive,
     )
+
+
+@router.post("/import-csv")
+async def import_products_csv(
+    file: UploadFile = File(...),
+    dry_run: bool = Query(default=False),
+    admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> dict:
+    """Validate or bulk-import products from a UTF-8 CSV spreadsheet (Admin only)."""
+    raw = await file.read()
+    try:
+        csv_text = raw.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        raise HTTPException(status_code=400, detail="CSV file must be UTF-8 encoded.")
+    return product_import_service.import_products_csv(db, csv_text=csv_text, dry_run=dry_run, actor=admin)
 
 
 @router.get("/{product_id}", response_model=ProductRead)

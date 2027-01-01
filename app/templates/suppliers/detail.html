@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% block title %}{{ supplier.name }}{% endblock %}
+{% block page_heading %}{{ supplier.name }}{% endblock %}
+{% block page_subheading %}Vendor contact details, lead time, and supplied inventory overview{% endblock %}
+
+{% block content %}
+<div class="space-y-6">
+    <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <div class="kpi-card">
+            <div class="kpi-label">Contact Person</div>
+            <div class="kpi-value text-lg">{{ supplier.contact_person or 'Unassigned' }}</div>
+            <div class="kpi-meta">{{ supplier.email or 'No email' }}</div>
+        </div>
+        <div class="kpi-card">
+            <div class="kpi-label">Delivery Lead Time</div>
+            <div class="kpi-value">{{ supplier.lead_time_days }}d</div>
+            <div class="kpi-meta">Phone: {{ supplier.phone or '—' }}</div>
+        </div>
+        <div class="kpi-card">
+            <div class="kpi-label">Supplied Inventory</div>
+            <div class="kpi-value">{{ supplier.total_units_stocked }}</div>
+            <div class="kpi-meta">{{ supplier.product_count }} active SKU(s)</div>
+        </div>
+    </div>
+
+    <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-x-auto">
+        <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
+            <h2 class="text-sm font-semibold text-slate-900">Products from {{ supplier.name }}</h2>
+            <a href="/purchase-orders" class="btn btn-primary btn-xs">Create Purchase Order</a>
+        </div>
+        <table class="table table-zebra w-full text-sm">
+            <thead class="bg-slate-50 text-slate-600">
+                <tr><th>SKU</th><th>Product</th><th class="text-right">On Hand</th><th class="text-right">Min</th><th>Status</th></tr>
+            </thead>
+            <tbody>
+                {% for p in products %}
+                <tr>
+                    <td class="font-mono text-xs">{{ p.sku }}</td>
+                    <td><a href="/products/{{ p.id }}" class="font-medium text-blue-600 hover:underline">{{ p.name }}</a></td>
+                    <td class="text-right tabular-nums">{{ p.quantity_on_hand }}</td>
+                    <td class="text-right tabular-nums text-slate-500">{{ p.min_stock_level }}</td>
+                    <td>
+                        <span class="badge badge-xs {% if p.stock_status == 'out_of_stock' %}badge-error text-white{% elif p.stock_status == 'low_stock' %}badge-warning{% else %}badge-success text-white{% endif %}">
+                            {{ p.stock_status.replace('_', ' ').title() }}
+                        </span>
+                    </td>
+                </tr>
+                {% else %}
+                <tr><td colspan="5" class="text-center py-8 text-slate-500">No products linked to this supplier yet.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}
